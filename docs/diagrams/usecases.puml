@@ -1,52 +1,72 @@
 @startuml
-' Use case diagram (draft for section 3.2): one package per system area
+title ServiceFlow: use case diagram
 left to right direction
+skinparam defaultFontName Arial
+skinparam usecase {
+  BackgroundColor #F7F9F8
+  BorderColor #0B6E6E
+}
+
+actor "User" as User
 actor Customer
 actor Dispatcher
 actor Technician
 actor Administrator
 actor "Mail server" as Mail <<system>>
 
+User <|-- Customer
+User <|-- Dispatcher
+User <|-- Technician
+User <|-- Administrator
+
 rectangle ServiceFlow {
   usecase "Register / sign in" as UC1
-  usecase "Create service request" as UC2
-  usecase "Track request status" as UC3
-  usecase "Cancel or reschedule request" as UC4
-  usecase "Choose a time slot" as UC5
-  usecase "Review request queue" as UC6
-  usecase "Run automatic scheduling" as UC7
-  usecase "Review schedule and explanations" as UC8
-  usecase "Adjust schedule manually" as UC9
-  usecase "Manage resources" as UC10
-  usecase "View KPI reports" as UC11
-  usecase "View my day" as UC12
-  usecase "Update work order, record work and parts" as UC13
-  usecase "Manage users and catalog" as UC14
-  usecase "Configure planning parameters" as UC15
+
+  package "Customer functions" {
+    usecase "Create service request" as UC2
+    usecase "Track request status" as UC3
+    usecase "Cancel or reschedule request" as UC4
+    usecase "Choose a time slot" as UC5
+  }
+  package "Dispatcher functions" {
+    usecase "Review request queue" as UC6
+    usecase "Run automatic scheduling" as UC7
+    usecase "Review schedule and explanations" as UC8
+    usecase "Adjust schedule manually" as UC9
+    usecase "Manage resources" as UC10
+    usecase "View KPI reports" as UC11
+  }
+  package "Technician functions" {
+    usecase "View my day" as UC12
+    usecase "Update work order,\nrecord work and parts" as UC13
+  }
+  package "Administrator functions" {
+    usecase "Manage users and catalog" as UC14
+    usecase "Configure planning parameters" as UC15
+  }
   usecase "Send notifications" as UC16
 }
 
-Customer --> UC1
+User --> UC1
 Customer --> UC2
 Customer --> UC3
 Customer --> UC4
 Customer --> UC5
-Dispatcher --> UC1
 Dispatcher --> UC6
 Dispatcher --> UC7
 Dispatcher --> UC8
 Dispatcher --> UC9
 Dispatcher --> UC10
 Dispatcher --> UC11
-Technician --> UC1
 Technician --> UC12
 Technician --> UC13
 Administrator --> UC14
 Administrator --> UC15
 Administrator --> UC11
+
 UC8 ..> UC7 : <<include>>
 UC9 ..> UC8 : <<extend>>
-UC16 --> Mail
 UC2 ..> UC16 : <<include>>
 UC7 ..> UC16 : <<include>>
+UC16 --> Mail
 @enduml

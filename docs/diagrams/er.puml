@@ -1,37 +1,195 @@
 @startuml
-' ER diagram of the ServiceFlow schema (db/migration/V1__init_schema.sql)
+title ServiceFlow: entity-relationship diagram (schema V1)
 hide circle
 skinparam linetype ortho
+skinparam defaultFontName Arial
+skinparam entity {
+  BackgroundColor #F7F9F8
+  BorderColor #0B6E6E
+}
 
-entity app_user { * id : bigint <<PK>> --
-  * email : varchar (unique, case-insensitive)
-  * password_hash
-  * full_name
-  phone
-  * role : CUSTOMER|DISPATCHER|TECHNICIAN|ADMIN
-  * enabled
-  anonymized_at }
-entity customer { * user_id <<PK,FK>> -- address_line, city, latitude, longitude }
-entity technician { * user_id <<PK,FK>> -- home_latitude, home_longitude, active }
-entity skill { * id <<PK>> -- code, name }
-entity technician_skill { * technician_id <<PK,FK>> * skill_id <<PK,FK>> -- level }
-entity working_hours { * id <<PK>> -- technician_id <<FK>>, weekday, start_time, end_time }
-entity absence { * id <<PK>> -- technician_id <<FK>>, starts_at, ends_at, reason }
-entity service_type { * id <<PK>> -- code, name, default_duration_min, base_priority, sla_hours }
-entity service_type_skill { * service_type_id <<PK,FK>> * skill_id <<PK,FK>> }
-entity equipment { * id <<PK>> -- customer_id <<FK>>, name, equipment_type, model, serial_number }
-entity spare_part { * id <<PK>> -- sku, name, stock_qty, min_stock }
-entity service_request { * id <<PK>> -- customer_id <<FK>>, service_type_id <<FK>>, equipment_id <<FK>>,
-  latitude, longitude, preferred_from, preferred_to, urgency, priority_weight, sla_deadline, status }
-entity request_status_history { * id <<PK>> -- request_id <<FK>>, from_status, to_status, changed_by <<FK>> }
-entity schedule_run { * id <<PK>> -- planning_date, algorithm, status, params : jsonb, metrics : jsonb }
-entity appointment { * id <<PK>> -- request_id <<FK>>, technician_id <<FK>>, schedule_run_id <<FK>>,
-  start_at, end_at, travel_minutes_before, status, locked, explanation }
-entity work_order { * id <<PK>> -- appointment_id <<FK,unique>>, status, started_at, completed_at, work_summary }
-entity work_order_part { * work_order_id <<PK,FK>> * spare_part_id <<PK,FK>> -- quantity }
-entity notification { * id <<PK>> -- user_id <<FK>>, type, subject, body, status }
-entity audit_log { * id <<PK>> -- actor_id <<FK>>, action, entity_type, entity_id, details : jsonb }
-entity system_setting { * key <<PK>> -- value }
+package "Users" {
+  entity app_user {
+    * id : bigint <<PK>>
+    --
+    * email : varchar <<unique>>
+    * password_hash : varchar
+    * full_name : varchar
+    phone : varchar
+    * role : varchar
+    * enabled : boolean
+    anonymized_at : timestamptz
+  }
+  entity customer {
+    * user_id : bigint <<PK, FK>>
+    --
+    address_line : varchar
+    city : varchar
+    latitude : double
+    longitude : double
+  }
+  entity technician {
+    * user_id : bigint <<PK, FK>>
+    --
+    * home_latitude : double
+    * home_longitude : double
+    * active : boolean
+  }
+}
+
+package "Technician availability and skills" {
+  entity skill {
+    * id : bigint <<PK>>
+    --
+    * code : varchar <<unique>>
+    * name : varchar
+  }
+  entity technician_skill {
+    * technician_id : bigint <<PK, FK>>
+    * skill_id : bigint <<PK, FK>>
+    --
+    * level : smallint
+  }
+  entity working_hours {
+    * id : bigint <<PK>>
+    --
+    * technician_id : bigint <<FK>>
+    * weekday : smallint
+    * start_time : time
+    * end_time : time
+  }
+  entity absence {
+    * id : bigint <<PK>>
+    --
+    * technician_id : bigint <<FK>>
+    * starts_at : timestamptz
+    * ends_at : timestamptz
+    reason : varchar
+  }
+}
+
+package "Catalog and resources" {
+  entity service_type {
+    * id : bigint <<PK>>
+    --
+    * code : varchar <<unique>>
+    * name : varchar
+    * default_duration_min : int
+    * base_priority : smallint
+    * sla_hours : int
+    * active : boolean
+  }
+  entity service_type_skill {
+    * service_type_id : bigint <<PK, FK>>
+    * skill_id : bigint <<PK, FK>>
+  }
+  entity equipment {
+    * id : bigint <<PK>>
+    --
+    * customer_id : bigint <<FK>>
+    * name : varchar
+    equipment_type : varchar
+    model : varchar
+    serial_number : varchar
+  }
+  entity spare_part {
+    * id : bigint <<PK>>
+    --
+    * sku : varchar <<unique>>
+    * name : varchar
+    * stock_qty : int
+    * min_stock : int
+  }
+}
+
+package "Requests and scheduling" {
+  entity service_request {
+    * id : bigint <<PK>>
+    --
+    * customer_id : bigint <<FK>>
+    * service_type_id : bigint <<FK>>
+    equipment_id : bigint <<FK>>
+    * latitude : double
+    * longitude : double
+    preferred_from : timestamptz
+    preferred_to : timestamptz
+    * urgency : varchar
+    * priority_weight : int
+    * sla_deadline : timestamptz
+    * status : varchar
+  }
+  entity request_status_history {
+    * id : bigint <<PK>>
+    --
+    * request_id : bigint <<FK>>
+    from_status : varchar
+    * to_status : varchar
+    changed_by : bigint <<FK>>
+    * changed_at : timestamptz
+  }
+  entity schedule_run {
+    * id : bigint <<PK>>
+    --
+    * planning_date : date
+    * algorithm : varchar
+    * status : varchar
+    params : jsonb
+    metrics : jsonb
+  }
+  entity appointment {
+    * id : bigint <<PK>>
+    --
+    * request_id : bigint <<FK>>
+    * technician_id : bigint <<FK>>
+    schedule_run_id : bigint <<FK>>
+    * start_at : timestamptz
+    * end_at : timestamptz
+    * travel_minutes_before : int
+    * status : varchar
+    * locked : boolean
+    explanation : text
+  }
+}
+
+package "Execution and system" {
+  entity work_order {
+    * id : bigint <<PK>>
+    --
+    * appointment_id : bigint <<FK, unique>>
+    * status : varchar
+    started_at : timestamptz
+    completed_at : timestamptz
+    work_summary : text
+  }
+  entity work_order_part {
+    * work_order_id : bigint <<PK, FK>>
+    * spare_part_id : bigint <<PK, FK>>
+    --
+    * quantity : int
+  }
+  entity notification {
+    * id : bigint <<PK>>
+    --
+    * user_id : bigint <<FK>>
+    * type : varchar
+    * subject : varchar
+    * status : varchar
+  }
+  entity audit_log {
+    * id : bigint <<PK>>
+    --
+    actor_id : bigint <<FK>>
+    * action : varchar
+    * entity_type : varchar
+    entity_id : bigint
+    details : jsonb
+  }
+  entity system_setting {
+    * key : varchar <<PK>>
+    --
+    * value : varchar
+  }
+}
 
 app_user ||--o| customer
 app_user ||--o| technician

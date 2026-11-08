@@ -1,0 +1,45 @@
+# Development stack:  docker compose up --build
+#   frontend  http://localhost:8081
+#   backend   http://localhost:8080   (health: /actuator/health)
+#   database  localhost:5432
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-serviceflow}
+      POSTGRES_USER: ${DB_USER:-serviceflow}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-serviceflow}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-serviceflow} -d ${DB_NAME:-serviceflow}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/${DB_NAME:-serviceflow}
+      DB_USER: ${DB_USER:-serviceflow}
+      DB_PASSWORD: ${DB_PASSWORD:-serviceflow}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-it-must-be-32-bytes-or-longer}
+      # DEVELOPMENT ONLY: creates demo accounts (see README). Must be false anywhere real.
+      DEMO_DATA: ${DEMO_DATA:-true}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "8081:80"
+
+volumes:
+  pgdata:

@@ -1,0 +1,80 @@
+:root {
+  --bg: #f3f4f1;
+  --surface: #ffffff;
+  --ink: #17262b;
+  --muted: #5b6a6e;
+  --line: #d8dcd6;
+  --accent: #0b6e6e;
+  --accent-ink: #ffffff;
+  --danger: #b3261e;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121a1c;
+    --surface: #1a2427;
+    --ink: #e6ecea;
+    --muted: #9aaaa9;
+    --line: #2c3a3d;
+    --accent: #4fb3b0;
+    --accent-ink: #0d1819;
+    --danger: #ff8a80;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 0.75rem 1.5rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.topbar nav { display: flex; gap: 1rem; }
+.spacer { flex: 1; }
+.brand { font-weight: 700; font-size: 1.1rem; color: var(--ink); text-decoration: none; }
+.who { color: var(--muted); }
+
+a { color: var(--accent); }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.page { max-width: 960px; margin: 2rem auto; padding: 0 1rem; display: grid; gap: 1.5rem; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 1.5rem; }
+.narrow { max-width: 440px; width: 100%; margin: 0 auto; }
+h1, h2 { margin-top: 0; line-height: 1.25; }
+
+form { display: grid; gap: 1rem; }
+label { display: grid; gap: 0.3rem; font-weight: 600; }
+input, select {
+  font: inherit; padding: 0.55rem 0.7rem; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--ink); font-weight: 400;
+}
+button {
+  font: inherit; font-weight: 600; padding: 0.6rem 1rem; border: 0; border-radius: 6px;
+  background: var(--accent); color: var(--accent-ink); cursor: pointer;
+}
+button:disabled { opacity: 0.6; cursor: progress; }
+button.link { background: none; color: var(--accent); padding: 0; }
+
+.muted { color: var(--muted); }
+.hint { color: var(--muted); font-weight: 400; font-size: 0.875rem; }
+.error { color: var(--danger); font-weight: 500; margin: 0; }
+.center { text-align: center; }
+
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 600; }

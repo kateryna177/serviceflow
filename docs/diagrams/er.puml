@@ -1,0 +1,57 @@
+@startuml
+' ER diagram of the ServiceFlow schema (db/migration/V1__init_schema.sql)
+hide circle
+skinparam linetype ortho
+
+entity app_user { * id : bigint <<PK>> --
+  * email : varchar (unique, case-insensitive)
+  * password_hash
+  * full_name
+  phone
+  * role : CUSTOMER|DISPATCHER|TECHNICIAN|ADMIN
+  * enabled
+  anonymized_at }
+entity customer { * user_id <<PK,FK>> -- address_line, city, latitude, longitude }
+entity technician { * user_id <<PK,FK>> -- home_latitude, home_longitude, active }
+entity skill { * id <<PK>> -- code, name }
+entity technician_skill { * technician_id <<PK,FK>> * skill_id <<PK,FK>> -- level }
+entity working_hours { * id <<PK>> -- technician_id <<FK>>, weekday, start_time, end_time }
+entity absence { * id <<PK>> -- technician_id <<FK>>, starts_at, ends_at, reason }
+entity service_type { * id <<PK>> -- code, name, default_duration_min, base_priority, sla_hours }
+entity service_type_skill { * service_type_id <<PK,FK>> * skill_id <<PK,FK>> }
+entity equipment { * id <<PK>> -- customer_id <<FK>>, name, equipment_type, model, serial_number }
+entity spare_part { * id <<PK>> -- sku, name, stock_qty, min_stock }
+entity service_request { * id <<PK>> -- customer_id <<FK>>, service_type_id <<FK>>, equipment_id <<FK>>,
+  latitude, longitude, preferred_from, preferred_to, urgency, priority_weight, sla_deadline, status }
+entity request_status_history { * id <<PK>> -- request_id <<FK>>, from_status, to_status, changed_by <<FK>> }
+entity schedule_run { * id <<PK>> -- planning_date, algorithm, status, params : jsonb, metrics : jsonb }
+entity appointment { * id <<PK>> -- request_id <<FK>>, technician_id <<FK>>, schedule_run_id <<FK>>,
+  start_at, end_at, travel_minutes_before, status, locked, explanation }
+entity work_order { * id <<PK>> -- appointment_id <<FK,unique>>, status, started_at, completed_at, work_summary }
+entity work_order_part { * work_order_id <<PK,FK>> * spare_part_id <<PK,FK>> -- quantity }
+entity notification { * id <<PK>> -- user_id <<FK>>, type, subject, body, status }
+entity audit_log { * id <<PK>> -- actor_id <<FK>>, action, entity_type, entity_id, details : jsonb }
+entity system_setting { * key <<PK>> -- value }
+
+app_user ||--o| customer
+app_user ||--o| technician
+technician ||--o{ technician_skill
+skill ||--o{ technician_skill
+technician ||--o{ working_hours
+technician ||--o{ absence
+service_type ||--o{ service_type_skill
+skill ||--o{ service_type_skill
+customer ||--o{ equipment
+customer ||--o{ service_request
+service_type ||--o{ service_request
+equipment |o--o{ service_request
+service_request ||--o{ request_status_history
+service_request ||--o{ appointment
+technician ||--o{ appointment
+schedule_run |o--o{ appointment
+appointment ||--o| work_order
+work_order ||--o{ work_order_part
+spare_part ||--o{ work_order_part
+app_user ||--o{ notification
+app_user |o--o{ audit_log
+@enduml

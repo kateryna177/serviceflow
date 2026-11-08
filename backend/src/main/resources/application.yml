@@ -1,0 +1,32 @@
+spring:
+  application:
+    name: serviceflow
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/serviceflow}
+    username: ${DB_USER:serviceflow}
+    password: ${DB_PASSWORD:serviceflow}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate          # schema is owned by Flyway; Hibernate only checks it
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+
+app:
+  jwt:
+    # HS256 needs at least 32 bytes. Override with JWT_SECRET outside development!
+    secret: ${JWT_SECRET:dev-only-secret-change-me-it-must-be-32-bytes-or-longer}
+    ttl: 2h
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:5173}
+  demo-data: ${DEMO_DATA:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

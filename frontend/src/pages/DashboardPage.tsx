@@ -17,9 +17,12 @@ export function DashboardPage() {
     <section className="card">
       <h1>Welcome, {user.fullName}</h1>
       <p className="muted">Signed in as {user.email} · role: {ROLE_LABEL[user.role]}</p>
-      {user.role === 'ADMIN' ? (
-        <p><Link to="/admin/users">Manage users</Link></p>
-      ) : (
+      {user.role === 'ADMIN' && (
+        <p><Link to="/requests">Requests</Link> · <Link to="/admin/users">Users</Link> · <Link to="/admin/catalog">Service catalog</Link> · <Link to="/technicians">Technicians</Link></p>
+      )}
+      {user.role === 'DISPATCHER' && <p><Link to="/requests">Requests</Link> · <Link to="/technicians">Technicians</Link></p>}
+      {user.role === 'CUSTOMER' && <p><Link to="/requests/new">Create a service request</Link> · <Link to="/my-requests">My requests</Link></p>}
+      {user.role === 'TECHNICIAN' && (
         <p>Your workspace will grow here as the system modules are added.</p>
       )}
     </section>

@@ -48,6 +48,137 @@ export class ApiError extends Error {
   }
 }
 
+export interface Skill {
+  id: number
+  code: string
+  name: string
+}
+
+export interface ServiceType {
+  id: number
+  code: string
+  name: string
+  description: string | null
+  defaultDurationMin: number
+  basePriority: number
+  slaHours: number
+  active: boolean
+  skills: Skill[]
+}
+
+export interface ServiceTypePayload {
+  code: string
+  name: string
+  description: string
+  defaultDurationMin: number
+  basePriority: number
+  slaHours: number
+  active: boolean
+  skillIds: number[]
+}
+
+export interface TechnicianSkill {
+  skillId: number
+  code: string
+  name: string
+  level: number
+}
+
+export interface WorkingDay {
+  weekday: number // 1 = Monday ... 7 = Sunday
+  startTime: string // "HH:mm:ss" from the server, "HH:mm" is accepted back
+  endTime: string
+}
+
+export interface Absence {
+  id: number
+  startsAt: string
+  endsAt: string
+  reason: string | null
+}
+
+export interface Technician {
+  userId: number
+  fullName: string
+  email: string
+  homeLatitude: number
+  homeLongitude: number
+  active: boolean
+  skills: TechnicianSkill[]
+  workingHours: WorkingDay[]
+  absences: Absence[]
+}
+
+export type RequestStatus = 'NEW' | 'UNSCHEDULED' | 'SCHEDULED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'
+export type Urgency = 'NORMAL' | 'URGENT' | 'EMERGENCY'
+
+export interface StatusChange {
+  from: RequestStatus | null
+  to: RequestStatus
+  changedBy: number | null
+  changedAt: string
+  comment: string | null
+}
+
+export interface ServiceRequest {
+  id: number
+  customerId: number
+  customerName: string | null
+  serviceTypeId: number
+  serviceTypeCode: string
+  serviceTypeName: string
+  equipmentId: number | null
+  description: string | null
+  addressLine: string
+  city: string
+  latitude: number
+  longitude: number
+  preferredFrom: string | null
+  preferredTo: string | null
+  urgency: Urgency
+  priorityWeight: number
+  slaDeadline: string
+  status: RequestStatus
+  cancelReason: string | null
+  createdAt: string
+  history: StatusChange[]
+}
+
+export interface CreateRequestPayload {
+  serviceTypeId: number
+  equipmentId: number | null
+  description: string
+  addressLine: string
+  city: string
+  latitude: number
+  longitude: number
+  preferredFrom: string | null
+  preferredTo: string | null
+  urgency: Urgency
+}
+
+export interface Equipment {
+  id: number
+  name: string
+  equipmentType: string | null
+  model: string | null
+  serialNumber: string | null
+  locationNote: string | null
+}
+
+export interface EquipmentPayload {
+  name: string
+  equipmentType: string
+  model: string
+  serialNumber: string
+  locationNote: string
+}
+
+/** Turns anything thrown by the API layer into a message that can be shown to the user. */
+export function errorMessage(err: unknown): string {
+  return err instanceof ApiError ? err.message : 'Something went wrong'
+}
+
 async function request<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (init.body !== undefined) headers['Content-Type'] = 'application/json'
@@ -87,4 +218,49 @@ export const api = {
   listUsers: () => request<User[]>('/api/admin/users'),
   createStaffUser: (payload: CreateStaffPayload) =>
     request<User>('/api/admin/users', { method: 'POST', body: payload }),
+
+  // catalog
+  listSkills: () => request<Skill[]>('/api/skills'),
+  createSkill: (code: string, name: string) =>
+    request<Skill>('/api/admin/skills', { method: 'POST', body: { code, name } }),
+  listActiveServiceTypes: () => request<ServiceType[]>('/api/service-types'),
+  listAllServiceTypes: () => request<ServiceType[]>('/api/admin/service-types'),
+  createServiceType: (payload: ServiceTypePayload) =>
+    request<ServiceType>('/api/admin/service-types', { method: 'POST', body: payload }),
+  updateServiceType: (id: number, payload: ServiceTypePayload) =>
+    request<ServiceType>(`/api/admin/service-types/${id}`, { method: 'PUT', body: payload }),
+
+  // technicians (dispatcher and administrator)
+  listTechnicians: () => request<Technician[]>('/api/technicians'),
+  listTechnicianCandidates: () => request<User[]>('/api/technicians/candidates'),
+  getTechnician: (id: number) => request<Technician>(`/api/technicians/${id}`),
+  createTechnician: (userId: number, homeLatitude: number, homeLongitude: number) =>
+    request<Technician>('/api/technicians', { method: 'POST', body: { userId, homeLatitude, homeLongitude } }),
+  updateTechnician: (id: number, homeLatitude: number, homeLongitude: number, active: boolean) =>
+    request<Technician>(`/api/technicians/${id}`, { method: 'PUT', body: { homeLatitude, homeLongitude, active } }),
+  setTechnicianSkills: (id: number, skills: { skillId: number; level: number }[]) =>
+    request<Technician>(`/api/technicians/${id}/skills`, { method: 'PUT', body: { skills } }),
+  setTechnicianWorkingHours: (id: number, days: WorkingDay[]) =>
+    request<Technician>(`/api/technicians/${id}/working-hours`, { method: 'PUT', body: { days } }),
+  addTechnicianAbsence: (id: number, startsAt: string, endsAt: string, reason: string) =>
+    request<Technician>(`/api/technicians/${id}/absences`, { method: 'POST', body: { startsAt, endsAt, reason } }),
+  deleteTechnicianAbsence: (id: number, absenceId: number) =>
+    request<Technician>(`/api/technicians/${id}/absences/${absenceId}`, { method: 'DELETE' }),
+
+  // customer: equipment and requests
+  listMyEquipment: () => request<Equipment[]>('/api/equipment/mine'),
+  addEquipment: (payload: EquipmentPayload) =>
+    request<Equipment>('/api/equipment', { method: 'POST', body: payload }),
+  createRequest: (payload: CreateRequestPayload) =>
+    request<ServiceRequest>('/api/requests', { method: 'POST', body: payload }),
+  listMyRequests: () => request<ServiceRequest[]>('/api/requests/mine'),
+
+  // dispatcher queue (empty list = all statuses)
+  listRequests: (statuses: RequestStatus[] = []) =>
+    request<ServiceRequest[]>('/api/requests' + (statuses.length ? '?' + statuses.map((x) => `status=${x}`).join('&') : '')),
+
+  // any signed-in user (the server only returns requests the user may see)
+  getRequest: (id: number) => request<ServiceRequest>(`/api/requests/${id}`),
+  cancelRequest: (id: number, reason: string) =>
+    request<ServiceRequest>(`/api/requests/${id}/cancel`, { method: 'POST', body: { reason } }),
 }

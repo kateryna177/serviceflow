@@ -66,11 +66,11 @@ export function AdminUsersPage() {
           </label>
           <label>
             Email
-            <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required />
+            <input type="email" value={form.email} autoComplete="off" onChange={(e) => setForm({ ...form, email: e.target.value })} required />
           </label>
           <label>
             Temporary password
-            <input type="password" value={form.password} minLength={8} maxLength={72} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
+            <input type="password" value={form.password} autoComplete="new-password" minLength={8} maxLength={72} onChange={(e) => setForm({ ...form, password: e.target.value })} required />
           </label>
           <label>
             Role

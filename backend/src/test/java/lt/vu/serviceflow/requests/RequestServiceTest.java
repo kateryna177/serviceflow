@@ -24,6 +24,7 @@ import lt.vu.serviceflow.scheduling.Appointment;
 import lt.vu.serviceflow.scheduling.AppointmentRepository;
 import lt.vu.serviceflow.scheduling.AppointmentStatus;
 import lt.vu.serviceflow.users.UserRepository;
+import lt.vu.serviceflow.workorders.WorkOrderService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -45,9 +46,11 @@ class RequestServiceTest {
     @Mock CustomerService customers;
     @Mock UserRepository users;
     @Mock AppointmentRepository appointments;
+    @Mock WorkOrderService workOrders;
 
     private RequestService service() {
-        return new RequestService(requests, history, serviceTypes, customers, users, appointments, Clock.fixed(NOW, ZoneOffset.UTC));
+        return new RequestService(requests, history, serviceTypes, customers, users, appointments, workOrders,
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static ServiceType serviceType(boolean active) {
@@ -192,6 +195,7 @@ class RequestServiceTest {
         request.moveTo(RequestStatus.SCHEDULED, NOW);
         Appointment visit = new Appointment(1L, 3L, NOW.plusSeconds(3600), NOW.plusSeconds(7200), 0,
                 AppointmentStatus.CONFIRMED, true, "assigned");
+        ReflectionTestUtils.setField(visit, "id", 100L);
         when(requests.findById(1L)).thenReturn(Optional.of(request));
         when(appointments.findByRequestIdAndStatusNot(1L, AppointmentStatus.CANCELLED)).thenReturn(Optional.of(visit));
 
@@ -199,5 +203,6 @@ class RequestServiceTest {
 
         assertThat(request.getStatus()).isEqualTo(RequestStatus.CANCELLED);
         assertThat(visit.getStatus()).isEqualTo(AppointmentStatus.CANCELLED);
+        verify(workOrders).closeFor(100L);           // its work order is cancelled as well
     }
 }

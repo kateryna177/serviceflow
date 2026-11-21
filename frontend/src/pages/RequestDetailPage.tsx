@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api, errorMessage, type ServiceRequest } from '../api'
 import { useAuth } from '../auth'
 import { AssignPanel } from '../AssignPanel'
-import { ASSIGNABLE, CANCELLABLE, formatDateTime, URGENCY_LABEL } from '../format'
+import { ASSIGNABLE, CANCELLABLE, formatDateTime, URGENCY_LABEL, WORK_STATUS_LABEL } from '../format'
 import { StatusBadge } from '../StatusBadge'
 
 /** One request with its status history. Customers see only their own; staff see any. */
@@ -73,6 +73,26 @@ export function RequestDetailPage() {
       </section>
 
       {isStaff && ASSIGNABLE.includes(request.status) && <AssignPanel request={request} onChanged={setRequest} />}
+
+      {request.workOrder && (
+        <section className="card narrow">
+          <div className="actions spread">
+            <h2>Work order #{request.workOrder.id}</h2>
+            <span className={`badge badge-${request.workOrder.status}`}>{WORK_STATUS_LABEL[request.workOrder.status]}</span>
+          </div>
+          <dl className="facts">
+            {request.workOrder.startedAt && (<><dt>Started</dt><dd>{formatDateTime(request.workOrder.startedAt)}</dd></>)}
+            {request.workOrder.completedAt && (<><dt>Completed</dt><dd>{formatDateTime(request.workOrder.completedAt)}</dd></>)}
+            {request.workOrder.workSummary && (<><dt>Work done</dt><dd>{request.workOrder.workSummary}</dd></>)}
+            {request.workOrder.parts.length > 0 && (
+              <>
+                <dt>Parts used</dt>
+                <dd>{request.workOrder.parts.map((p) => `${p.sku} · ${p.name} × ${p.quantity}`).join('; ')}</dd>
+              </>
+            )}
+          </dl>
+        </section>
+      )}
 
       <section className="card narrow">
         <h2>History</h2>

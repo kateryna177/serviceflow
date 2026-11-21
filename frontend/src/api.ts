@@ -176,6 +176,62 @@ export interface AssignPayload {
   startAt: string
 }
 
+export type WorkOrderStatus = 'NEW' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'
+
+export interface PartUsage {
+  sparePartId: number
+  sku: string
+  name: string
+  quantity: number
+}
+
+export interface WorkOrder {
+  id: number
+  status: WorkOrderStatus
+  startedAt: string | null
+  completedAt: string | null
+  workSummary: string | null
+  parts: PartUsage[]
+}
+
+/** One job in the technician's day (GET /api/my-work). */
+export interface MyVisit {
+  workOrderId: number
+  requestId: number
+  serviceTypeName: string
+  customerName: string | null
+  customerPhone: string | null
+  addressLine: string
+  city: string
+  latitude: number
+  longitude: number
+  description: string | null
+  urgency: Urgency
+  slaDeadline: string
+  startAt: string
+  endAt: string
+  travelMinutesBefore: number
+  status: WorkOrderStatus
+  startedAt: string | null
+  completedAt: string | null
+  workSummary: string | null
+  parts: PartUsage[]
+}
+
+export interface CompleteWorkPayload {
+  workSummary: string
+  parts: { sparePartId: number; quantity: number }[]
+}
+
+export interface SparePart {
+  id: number
+  sku: string
+  name: string
+  stockQty: number
+  minStock: number
+  low: boolean
+}
+
 export interface ServiceRequest {
   id: number
   customerId: number
@@ -199,6 +255,7 @@ export interface ServiceRequest {
   createdAt: string
   history: StatusChange[]
   appointment: AppointmentSummary | null
+  workOrder: WorkOrder | null
 }
 
 export interface CreateRequestPayload {
@@ -332,4 +389,20 @@ export const api = {
     request<Suggestion[]>(`/api/assignments/suggestions?requestId=${requestId}&technicianId=${technicianId}`),
   listAppointments: (date: string) =>
     request<ScheduleAppointment[]>(`/api/appointments?date=${date}`),
+
+  // technician: my day, starting and completing work orders
+  myWork: (date: string) => request<MyVisit[]>(`/api/my-work?date=${date}`),
+  startWork: (workOrderId: number) =>
+    request<MyVisit>(`/api/work-orders/${workOrderId}/start`, { method: 'POST' }),
+  completeWork: (workOrderId: number, payload: CompleteWorkPayload) =>
+    request<MyVisit>(`/api/work-orders/${workOrderId}/complete`, { method: 'POST', body: payload }),
+
+  // spare parts (technician reads, dispatcher and administrator manage)
+  listSpareParts: () => request<SparePart[]>('/api/spare-parts'),
+  createSparePart: (sku: string, name: string, stockQty: number, minStock: number) =>
+    request<SparePart>('/api/spare-parts', { method: 'POST', body: { sku, name, stockQty, minStock } }),
+  updateSparePart: (id: number, name: string, minStock: number) =>
+    request<SparePart>(`/api/spare-parts/${id}`, { method: 'PUT', body: { name, minStock } }),
+  restockSparePart: (id: number, quantity: number) =>
+    request<SparePart>(`/api/spare-parts/${id}/restock`, { method: 'POST', body: { quantity } }),
 }

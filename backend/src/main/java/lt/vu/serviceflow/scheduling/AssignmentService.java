@@ -37,6 +37,7 @@ import lt.vu.serviceflow.scheduling.core.Visit;
 import lt.vu.serviceflow.scheduling.core.WorkSchedule;
 import lt.vu.serviceflow.users.AppUser;
 import lt.vu.serviceflow.users.UserRepository;
+import lt.vu.serviceflow.workorders.WorkOrderService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,12 +62,13 @@ public class AssignmentService {
     private final SettingsService settings;
     private final UserRepository users;
     private final RequestService requestService;
+    private final WorkOrderService workOrders;
     private final java.time.Clock clock;
 
     public AssignmentService(ServiceRequestRepository requests, RequestStatusHistoryRepository history,
                              AppointmentRepository appointments, TechnicianAvailabilityService availability,
                              SettingsService settings, UserRepository users, RequestService requestService,
-                             java.time.Clock clock) {
+                             WorkOrderService workOrders, java.time.Clock clock) {
         this.requests = requests;
         this.history = history;
         this.appointments = appointments;
@@ -74,6 +76,7 @@ public class AssignmentService {
         this.settings = settings;
         this.users = users;
         this.requestService = requestService;
+        this.workOrders = workOrders;
         this.clock = clock;
     }
 
@@ -102,6 +105,7 @@ public class AssignmentService {
             appointments.findByRequestIdAndStatusNot(request.getId(), AppointmentStatus.CANCELLED).ifPresent(old -> {
                 old.cancel();
                 appointments.saveAndFlush(old);
+                workOrders.closeFor(old.getId());
             });
             request.moveTo(RequestStatus.UNSCHEDULED, now);
             history.save(new RequestStatusHistory(request.getId(), RequestStatus.SCHEDULED,
@@ -111,8 +115,9 @@ public class AssignmentService {
         String technicianName = userName(req.technicianId());
         String explanation = "Assigned manually by " + userName(actor.userId())
                 + "; driving before the visit: " + result.travelMinutesBefore() + " min";
-        appointments.save(new Appointment(request.getId(), req.technicianId(), req.startAt(), result.end(),
-                (int) result.travelMinutesBefore(), AppointmentStatus.CONFIRMED, true, explanation));
+        Appointment created = appointments.save(new Appointment(request.getId(), req.technicianId(), req.startAt(),
+                result.end(), (int) result.travelMinutesBefore(), AppointmentStatus.CONFIRMED, true, explanation));
+        workOrders.open(created);
 
         RequestStatus from = request.getStatus();
         request.moveTo(RequestStatus.SCHEDULED, now);
@@ -129,7 +134,10 @@ public class AssignmentService {
             throw new ConflictException("Only a scheduled request can be unassigned");
         }
         Instant now = clock.instant();
-        appointments.findByRequestIdAndStatusNot(requestId, AppointmentStatus.CANCELLED).ifPresent(Appointment::cancel);
+        appointments.findByRequestIdAndStatusNot(requestId, AppointmentStatus.CANCELLED).ifPresent(visit -> {
+            visit.cancel();
+            workOrders.closeFor(visit.getId());
+        });
         request.moveTo(RequestStatus.UNSCHEDULED, now);
         history.save(new RequestStatusHistory(requestId, RequestStatus.SCHEDULED, RequestStatus.UNSCHEDULED,
                 actor.userId(), now, "Unassigned by " + userName(actor.userId())));

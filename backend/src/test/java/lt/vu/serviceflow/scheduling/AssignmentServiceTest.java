@@ -35,6 +35,7 @@ import lt.vu.serviceflow.resources.TechnicianAvailabilityService;
 import lt.vu.serviceflow.scheduling.core.TravelModel;
 import lt.vu.serviceflow.scheduling.core.Violation;
 import lt.vu.serviceflow.users.UserRepository;
+import lt.vu.serviceflow.workorders.WorkOrderService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -64,11 +65,12 @@ class AssignmentServiceTest {
     @Mock SettingsService settings;
     @Mock UserRepository users;
     @Mock RequestService requestService;
+    @Mock WorkOrderService workOrders;
 
     private AssignmentService service() {
         when(settings.planning()).thenReturn(new PlanningSettings(new TravelModel(40, 1.3), ZONE));
         return new AssignmentService(requests, history, appointments, availability, settings, users,
-                requestService, Clock.fixed(NOW, ZoneOffset.UTC));
+                requestService, workOrders, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static Instant at(int hour, int minute) {
@@ -177,6 +179,7 @@ class AssignmentServiceTest {
         ServiceRequest request = request(RequestStatus.SCHEDULED);
         technician(Set.of("HVAC_BASIC"));
         Appointment old = visit(at(10, 0));
+        ReflectionTestUtils.setField(old, "id", 100L);
         when(appointments.findByRequestIdAndStatusNot(1L, AppointmentStatus.CANCELLED)).thenReturn(Optional.of(old));
         // The old visit is still in the technician's calendar, but it belongs to this request and must not block it.
         when(appointments.findByTechnicianIdAndStatusNotAndStartAtBetweenOrderByStartAt(
@@ -185,6 +188,7 @@ class AssignmentServiceTest {
         service().assign(DISPATCHER, new AssignRequest(1L, 7L, at(10, 0)));
 
         assertThat(old.getStatus()).isEqualTo(AppointmentStatus.CANCELLED);
+        verify(workOrders).closeFor(100L);          // the order of the released visit is cancelled with it
         assertThat(request.getStatus()).isEqualTo(RequestStatus.SCHEDULED);
         ArgumentCaptor<RequestStatusHistory> changes = ArgumentCaptor.forClass(RequestStatusHistory.class);
         verify(history, times(2)).save(changes.capture());
@@ -193,17 +197,42 @@ class AssignmentServiceTest {
         assertThat(changes.getAllValues().get(1).getToStatus()).isEqualTo(RequestStatus.SCHEDULED);
     }
 
+    @Test
+    void assignOpensAWorkOrderForTheNewVisit() {
+        request(RequestStatus.NEW);
+        technician(Set.of("HVAC_BASIC"));
+        when(appointments.save(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        service().assign(DISPATCHER, new AssignRequest(1L, 7L, at(10, 0)));
+
+        ArgumentCaptor<Appointment> opened = ArgumentCaptor.forClass(Appointment.class);
+        verify(workOrders).open(opened.capture());
+        assertThat(opened.getValue().getStartAt()).isEqualTo(at(10, 0));
+    }
+
+    @Test
+    void anInfeasibleAssignmentOpensNoWorkOrder() {
+        request(RequestStatus.NEW);
+        technician(Set.of("ELECTRICAL"));
+
+        assertThatThrownBy(() -> service().assign(DISPATCHER, new AssignRequest(1L, 7L, at(10, 0))))
+                .isInstanceOf(AssignmentRejectedException.class);
+        verify(workOrders, never()).open(any());
+    }
+
     // ---- unassign
 
     @Test
     void unassignReturnsTheRequestToTheQueue() {
         ServiceRequest request = request(RequestStatus.SCHEDULED);
         Appointment visit = visit(at(10, 0));
+        ReflectionTestUtils.setField(visit, "id", 100L);
         when(appointments.findByRequestIdAndStatusNot(1L, AppointmentStatus.CANCELLED)).thenReturn(Optional.of(visit));
 
         service().unassign(DISPATCHER, 1L);
 
         assertThat(visit.getStatus()).isEqualTo(AppointmentStatus.CANCELLED);
+        verify(workOrders).closeFor(100L);
         assertThat(request.getStatus()).isEqualTo(RequestStatus.UNSCHEDULED);
     }
 

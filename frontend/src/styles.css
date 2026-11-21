@@ -112,6 +112,7 @@ textarea { font: inherit; padding: 0.55rem 0.7rem; border: 1px solid var(--line)
 .badge-IN_PROGRESS { color: #6b3fa0; }
 .badge-COMPLETED { color: #2e7d32; }
 .badge-CANCELLED { color: var(--muted); }
+.badge-ASSIGNED { color: #0b6e6e; }
 
 .steps { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; padding: 0; margin: 0 0 1.25rem; }
 .steps li { padding: 0.25rem 0.7rem; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: 0.9rem; }
@@ -137,3 +138,16 @@ ol.timeline { padding-left: 1.2rem; display: grid; gap: 0.6rem; margin: 0; }
 ul.slots { margin: 0.6rem 0 0; }
 
 .current-visit { margin: 0 0 1rem; padding: 0.6rem 0.9rem; border-radius: 6px; border: 1px solid var(--accent); }
+
+/* technician: my day */
+.visit { display: grid; gap: 0.75rem; }
+.visit-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.visit-time { font-size: 1.25rem; font-weight: 700; }
+.visit.urgent { border-left: 4px solid #9a5b00; }
+.visit.emergency { border-left: 4px solid var(--danger); }
+.visit.done { opacity: 0.85; }
+.part-row { display: grid; grid-template-columns: 1fr 6rem auto; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+.part-row select, .part-row input { width: 100%; }
+.low-stock { color: var(--danger); font-weight: 600; }
+a.button.big, button.big { padding: 0.8rem 1.25rem; font-size: 1.05rem; }
+@media (max-width: 520px) { .part-row { grid-template-columns: 1fr 5rem; } .part-row button { grid-column: 1 / -1; } }

@@ -19,6 +19,8 @@ import lt.vu.serviceflow.scheduling.AppointmentStatus;
 import lt.vu.serviceflow.scheduling.AppointmentSummaryDto;
 import lt.vu.serviceflow.users.AppUser;
 import lt.vu.serviceflow.users.UserRepository;
+import lt.vu.serviceflow.workorders.WorkOrderDto;
+import lt.vu.serviceflow.workorders.WorkOrderService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,17 +33,20 @@ public class RequestService {
     private final CustomerService customers;
     private final UserRepository users;
     private final AppointmentRepository appointments;
+    private final WorkOrderService workOrders;
     private final Clock clock;
 
     public RequestService(ServiceRequestRepository requests, RequestStatusHistoryRepository history,
                           ServiceTypeRepository serviceTypes, CustomerService customers,
-                          UserRepository users, AppointmentRepository appointments, Clock clock) {
+                          UserRepository users, AppointmentRepository appointments, WorkOrderService workOrders,
+                          Clock clock) {
         this.requests = requests;
         this.history = history;
         this.serviceTypes = serviceTypes;
         this.customers = customers;
         this.users = users;
         this.appointments = appointments;
+        this.workOrders = workOrders;
         this.clock = clock;
     }
 
@@ -104,7 +109,10 @@ public class RequestService {
         String cleanReason = blankToNull(reason);
         request.cancel(cleanReason, now); // throws if the life cycle does not allow cancelling
         // A cancelled request must not keep blocking the technician's time.
-        appointments.findByRequestIdAndStatusNot(id, AppointmentStatus.CANCELLED).ifPresent(Appointment::cancel);
+        appointments.findByRequestIdAndStatusNot(id, AppointmentStatus.CANCELLED).ifPresent(visit -> {
+            visit.cancel();
+            workOrders.closeFor(visit.getId());
+        });
         history.save(new RequestStatusHistory(id, from, RequestStatus.CANCELLED, actor.userId(), now,
                 cleanReason == null ? "Cancelled" : cleanReason));
         return detail(request);
@@ -121,6 +129,7 @@ public class RequestService {
         List<StatusChangeDto> changes = history.findByRequestIdOrderByChangedAtAscIdAsc(r.getId()).stream()
                 .map(StatusChangeDto::from).toList();
         AppointmentSummaryDto visit = null;
+        WorkOrderDto work = null;
         Optional<Appointment> active = appointments.findByRequestIdAndStatusNot(r.getId(), AppointmentStatus.CANCELLED);
         if (active.isPresent()) {
             Appointment appointment = active.get();
@@ -128,13 +137,14 @@ public class RequestService {
                     .map(AppUser::getFullName)
                     .orElse(null);
             visit = AppointmentSummaryDto.from(appointment, technicianName);
+            work = workOrders.summaryFor(appointment.getId()).orElse(null);
         }
-        return toDto(r, changes, namesOf(List.of(r)), visit);
+        return toDto(r, changes, namesOf(List.of(r)), visit, work);
     }
 
     private List<ServiceRequestDto> toDtos(List<ServiceRequest> found) {
         Map<Long, String> names = namesOf(found);
-        return found.stream().map(r -> toDto(r, List.of(), names, null)).toList();
+        return found.stream().map(r -> toDto(r, List.of(), names, null, null)).toList();
     }
 
     private Map<Long, String> namesOf(Collection<ServiceRequest> found) {
@@ -143,13 +153,13 @@ public class RequestService {
     }
 
     private static ServiceRequestDto toDto(ServiceRequest r, List<StatusChangeDto> changes, Map<Long, String> names,
-                                           AppointmentSummaryDto appointment) {
+                                           AppointmentSummaryDto appointment, WorkOrderDto workOrder) {
         ServiceType st = r.getServiceType();
         return new ServiceRequestDto(r.getId(), r.getCustomerId(), names.get(r.getCustomerId()),
                 st.getId(), st.getCode(), st.getName(), r.getEquipmentId(), r.getDescription(),
                 r.getAddressLine(), r.getCity(), r.getLatitude(), r.getLongitude(),
                 r.getPreferredFrom(), r.getPreferredTo(), r.getUrgency(), r.getPriorityWeight(),
-                r.getSlaDeadline(), r.getStatus(), r.getCancelReason(), r.getCreatedAt(), changes, appointment);
+                r.getSlaDeadline(), r.getStatus(), r.getCancelReason(), r.getCreatedAt(), changes, appointment, workOrder);
     }
 
     private static void checkCoordinates(double latitude, double longitude) {

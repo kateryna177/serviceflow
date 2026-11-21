@@ -12,6 +12,8 @@ export function Layout() {
           {user?.role === 'CUSTOMER' && <Link to="/requests/new">New request</Link>}
           {(user?.role === 'ADMIN' || user?.role === 'DISPATCHER') && <Link to="/requests">Requests</Link>}
           {(user?.role === 'ADMIN' || user?.role === 'DISPATCHER') && <Link to="/schedule">Schedule</Link>}
+          {user?.role === 'TECHNICIAN' && <Link to="/my-day">My day</Link>}
+          {(user?.role === 'ADMIN' || user?.role === 'DISPATCHER' || user?.role === 'TECHNICIAN') && <Link to="/spare-parts">Spare parts</Link>}
           {user?.role === 'ADMIN' && <Link to="/admin/users">Users</Link>}
           {user?.role === 'ADMIN' && <Link to="/admin/catalog">Catalog</Link>}
           {(user?.role === 'ADMIN' || user?.role === 'DISPATCHER') && <Link to="/technicians">Technicians</Link>}

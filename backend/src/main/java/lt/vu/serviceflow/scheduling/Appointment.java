@@ -75,6 +75,22 @@ public class Appointment {
         this.status = AppointmentStatus.CANCELLED;
     }
 
+    /** The technician arrives and begins the work. */
+    public void start() {
+        if (status != AppointmentStatus.CONFIRMED) {
+            throw new ConflictException("A visit in status " + status + " cannot be started");
+        }
+        this.status = AppointmentStatus.IN_PROGRESS;
+    }
+
+    /** The work is finished. */
+    public void complete() {
+        if (status != AppointmentStatus.IN_PROGRESS) {
+            throw new ConflictException("A visit in status " + status + " cannot be completed");
+        }
+        this.status = AppointmentStatus.DONE;
+    }
+
     public Long getId() { return id; }
     public Long getRequestId() { return requestId; }
     public Long getTechnicianId() { return technicianId; }

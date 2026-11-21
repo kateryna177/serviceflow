@@ -5,11 +5,13 @@ import { AdminUsersPage } from './pages/AdminUsersPage'
 import { CatalogPage } from './pages/CatalogPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
+import { MyDayPage } from './pages/MyDayPage'
 import { MyRequestsPage } from './pages/MyRequestsPage'
 import { NewRequestPage } from './pages/NewRequestPage'
 import { RequestDetailPage } from './pages/RequestDetailPage'
 import { RequestsQueuePage } from './pages/RequestsQueuePage'
 import { SchedulePage } from './pages/SchedulePage'
+import { SparePartsPage } from './pages/SparePartsPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { TechnicianDetailPage } from './pages/TechnicianDetailPage'
 import { TechniciansPage } from './pages/TechniciansPage'
@@ -30,6 +32,8 @@ export default function App() {
         <Route path="/requests" element={<RequireAuth roles={['ADMIN', 'DISPATCHER']}><RequestsQueuePage /></RequireAuth>} />
         <Route path="/requests/:id" element={<RequireAuth><RequestDetailPage /></RequireAuth>} />
         <Route path="/schedule" element={<RequireAuth roles={['ADMIN', 'DISPATCHER']}><SchedulePage /></RequireAuth>} />
+        <Route path="/my-day" element={<RequireAuth roles={['TECHNICIAN']}><MyDayPage /></RequireAuth>} />
+        <Route path="/spare-parts" element={<RequireAuth roles={['TECHNICIAN', 'ADMIN', 'DISPATCHER']}><SparePartsPage /></RequireAuth>} />
         <Route path="*" element={<p className="muted center">Page not found.</p>} />
       </Route>
     </Routes>

@@ -94,7 +94,7 @@ public class ReplanningService {
         }
         appointments.flush();
 
-        PlanDto plan = planning.run(actor, new PlanCommand(null, null, false, Set.copyOf(released)));
+        PlanDto plan = planning.run(actor, new PlanCommand(null, null, false, Set.copyOf(released)), toRelease);
         return new ReplanReport(List.copyOf(released), needsAttention, plan);
     }
 }

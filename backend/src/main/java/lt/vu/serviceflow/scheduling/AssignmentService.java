@@ -18,6 +18,8 @@ import java.util.stream.Collectors;
 import lt.vu.serviceflow.catalog.Skill;
 import lt.vu.serviceflow.common.ConflictException;
 import lt.vu.serviceflow.common.NotFoundException;
+import lt.vu.serviceflow.notifications.NotificationService;
+import lt.vu.serviceflow.notifications.NotificationTexts.Cause;
 import lt.vu.serviceflow.requests.Actor;
 import lt.vu.serviceflow.requests.RequestService;
 import lt.vu.serviceflow.requests.RequestStatus;
@@ -63,12 +65,14 @@ public class AssignmentService {
     private final UserRepository users;
     private final RequestService requestService;
     private final WorkOrderService workOrders;
+    private final NotificationService notifications;
     private final java.time.Clock clock;
 
     public AssignmentService(ServiceRequestRepository requests, RequestStatusHistoryRepository history,
                              AppointmentRepository appointments, TechnicianAvailabilityService availability,
                              SettingsService settings, UserRepository users, RequestService requestService,
-                             WorkOrderService workOrders, java.time.Clock clock) {
+                             WorkOrderService workOrders, NotificationService notifications,
+                             java.time.Clock clock) {
         this.requests = requests;
         this.history = history;
         this.appointments = appointments;
@@ -77,6 +81,7 @@ public class AssignmentService {
         this.users = users;
         this.requestService = requestService;
         this.workOrders = workOrders;
+        this.notifications = notifications;
         this.clock = clock;
     }
 
@@ -100,13 +105,16 @@ public class AssignmentService {
         }
 
         Instant now = clock.instant();
+        Appointment previous = null;
         if (request.getStatus() == RequestStatus.SCHEDULED) {
             // Reassignment: release the old visit first, going through the allowed status changes.
-            appointments.findByRequestIdAndStatusNot(request.getId(), AppointmentStatus.CANCELLED).ifPresent(old -> {
-                old.cancel();
-                appointments.saveAndFlush(old);
-                workOrders.closeFor(old.getId());
-            });
+            previous = appointments.findByRequestIdAndStatusNot(request.getId(), AppointmentStatus.CANCELLED)
+                    .orElse(null);
+            if (previous != null) {
+                previous.cancel();
+                appointments.saveAndFlush(previous);
+                workOrders.closeFor(previous.getId());
+            }
             request.moveTo(RequestStatus.UNSCHEDULED, now);
             history.save(new RequestStatusHistory(request.getId(), RequestStatus.SCHEDULED,
                     RequestStatus.UNSCHEDULED, actor.userId(), now, "Reassigned"));
@@ -123,6 +131,7 @@ public class AssignmentService {
         request.moveTo(RequestStatus.SCHEDULED, now);
         history.save(new RequestStatusHistory(request.getId(), from, RequestStatus.SCHEDULED, actor.userId(), now,
                 "Assigned to " + technicianName + ", " + LOCAL_TIME.format(req.startAt().atZone(ctx.settings().zone()))));
+        notifications.visitPlaced(request, created, previous, actor.userId());
         return requestService.get(actor, request.getId());
     }
 
@@ -137,6 +146,7 @@ public class AssignmentService {
         appointments.findByRequestIdAndStatusNot(requestId, AppointmentStatus.CANCELLED).ifPresent(visit -> {
             visit.cancel();
             workOrders.closeFor(visit.getId());
+            notifications.visitCancelled(request, visit, Cause.UNASSIGNED, actor.userId());
         });
         request.moveTo(RequestStatus.UNSCHEDULED, now);
         history.save(new RequestStatusHistory(requestId, RequestStatus.SCHEDULED, RequestStatus.UNSCHEDULED,

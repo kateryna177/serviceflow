@@ -13,8 +13,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Collection;
 import java.util.stream.Collectors;
 import lt.vu.serviceflow.catalog.Skill;
+import lt.vu.serviceflow.notifications.NotificationService;
+import lt.vu.serviceflow.notifications.NotificationTexts.Cause;
 import lt.vu.serviceflow.requests.Actor;
 import lt.vu.serviceflow.requests.RequestStatus;
 import lt.vu.serviceflow.requests.RequestStatusHistory;
@@ -65,13 +68,14 @@ public class PlanningService {
     private final SettingsService settings;
     private final UserRepository users;
     private final WorkOrderService workOrders;
+    private final NotificationService notifications;
     private final Clock clock;
 
     public PlanningService(ServiceRequestRepository requests, RequestStatusHistoryRepository history,
                            AppointmentRepository appointments, ScheduleRunRepository runs,
                            TechnicianRepository technicians, TechnicianAvailabilityService availability,
                            SettingsService settings, UserRepository users, WorkOrderService workOrders,
-                           Clock clock) {
+                           NotificationService notifications, Clock clock) {
         this.requests = requests;
         this.history = history;
         this.appointments = appointments;
@@ -81,20 +85,31 @@ public class PlanningService {
         this.settings = settings;
         this.users = users;
         this.workOrders = workOrders;
+        this.notifications = notifications;
         this.clock = clock;
     }
 
     /** Builds a plan and shows it; nothing is saved. */
     @Transactional(readOnly = true)
     public PlanDto preview(PlanCommand command) {
-        Computation c = compute(command);
+        Computation c = compute(command, List.of());
         return toDto(null, false, c);
     }
 
     /** Builds a plan and applies it. */
     @Transactional
     public PlanDto run(Actor actor, PlanCommand command) {
-        Computation c = compute(command);
+        return run(actor, command, List.of());
+    }
+
+    /**
+     * Builds a plan and applies it. {@code releasedBefore} are visits that the caller has just cancelled to have
+     * their requests planned again (for example because the technician became absent). They are not touched here;
+     * they only tell the planner and the notifications where each request was before.
+     */
+    @Transactional
+    public PlanDto run(Actor actor, PlanCommand command, Collection<Appointment> releasedBefore) {
+        Computation c = compute(command, releasedBefore);
         Instant now = clock.instant();
 
         ScheduleRun run = runs.save(new ScheduleRun(now.atZone(c.zone()).toLocalDate(), "HEURISTIC", actor.userId(), now));
@@ -116,6 +131,7 @@ public class PlanningService {
                     (int) p.travelMinutesBefore(), AppointmentStatus.CONFIRMED, false, explanation, run.getId());
             Appointment saved = appointments.saveAndFlush(visit);   // the database re-checks that nothing overlaps
             workOrders.open(saved);
+            notifications.visitPlaced(request, saved, c.previousVisits().get(request.getId()), actor.userId());
 
             RequestStatus from = request.getStatus();
             String when = LOCAL_TIME.format(p.start().atZone(c.zone()));
@@ -137,6 +153,10 @@ public class PlanningService {
                 history.save(new RequestStatusHistory(request.getId(), from, RequestStatus.UNSCHEDULED,
                         actor.userId(), now, "Could not be planned (run #" + run.getId() + "): " + u.message()));
             }
+            Appointment lost = c.previousVisits().get(request.getId());
+            if (lost != null) {   // it had a visit and now has none: tell the customer and the technician
+                notifications.visitCancelled(request, lost, Cause.NO_SLOT, actor.userId());
+            }
         }
         run.confirm(clock.instant());
         runs.save(run);
@@ -147,10 +167,11 @@ public class PlanningService {
 
     private record Computation(Plan plan, Map<Long, ServiceRequest> requestsById, ZoneId zone,
                                String strategyName, int horizonDays, Instant now,
-                               List<Appointment> released, Map<Long, String> technicianNames) {
+                               List<Appointment> released, Map<Long, Appointment> previousVisits,
+                               Map<Long, String> technicianNames) {
     }
 
-    private Computation compute(PlanCommand command) {
+    private Computation compute(PlanCommand command, Collection<Appointment> releasedBefore) {
         PlanCommand options = command == null ? PlanCommand.defaults() : command;
         PlanningSettings planning = settings.planning();
         Instant now = clock.instant();
@@ -221,15 +242,18 @@ public class PlanningService {
         Config config = new Config(now, planning.zone(), planning.travel(), horizon, STEP_MINUTES,
                 options.strategyOrDefault());
         Plan plan = ConstructiveScheduler.plan(planRequests, staff, config);
+        // Where each request was before this plan: visits released here and visits the caller released.
+        Map<Long, Appointment> previousVisits = new HashMap<>();
+        releasedBefore.forEach(a -> previousVisits.put(a.getRequestId(), a));
+        released.forEach(a -> previousVisits.put(a.getRequestId(), a));
         return new Computation(plan, requestsById, planning.zone(), config.strategy().name(), horizon, now,
-                List.copyOf(released), names);
+                List.copyOf(released), previousVisits, names);
     }
 
     // ------------------------------------------------------------------ result
 
     private PlanDto toDto(Long runId, boolean applied, Computation c) {
-        Map<Long, Appointment> previous = new HashMap<>();
-        c.released().forEach(a -> previous.put(a.getRequestId(), a));
+        Map<Long, Appointment> previous = c.previousVisits();
         List<PlanDto.PlacementDto> placements = c.plan().placements().stream().map(p -> {
             ServiceRequest r = c.requestsById().get(p.requestId());
             Appointment old = previous.get(p.requestId());

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -22,6 +23,8 @@ import java.util.Set;
 import lt.vu.serviceflow.catalog.Skill;
 import lt.vu.serviceflow.catalog.ServiceType;
 import lt.vu.serviceflow.common.ConflictException;
+import lt.vu.serviceflow.notifications.NotificationService;
+import lt.vu.serviceflow.notifications.NotificationTexts.Cause;
 import lt.vu.serviceflow.requests.Actor;
 import lt.vu.serviceflow.requests.RequestService;
 import lt.vu.serviceflow.requests.RequestStatus;
@@ -66,11 +69,12 @@ class AssignmentServiceTest {
     @Mock UserRepository users;
     @Mock RequestService requestService;
     @Mock WorkOrderService workOrders;
+    @Mock NotificationService notifications;
 
     private AssignmentService service() {
         when(settings.planning()).thenReturn(new PlanningSettings(new TravelModel(40, 1.3), ZONE));
         return new AssignmentService(requests, history, appointments, availability, settings, users,
-                requestService, workOrders, Clock.fixed(NOW, ZoneOffset.UTC));
+                requestService, workOrders, notifications, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static Instant at(int hour, int minute) {
@@ -286,5 +290,55 @@ class AssignmentServiceTest {
         List<SuggestionDto> slots = service().suggestions(1L, 7L);
 
         assertThat(slots.get(0).startAt()).isEqualTo(at(9, 0));                 // first free start on Monday
+    }
+
+    // ---- notifications
+
+    @Test
+    void assignReportsTheNewVisitToTheNotificationService() {
+        ServiceRequest request = request(RequestStatus.NEW);
+        technician(Set.of("HVAC_BASIC"));
+
+        service().assign(DISPATCHER, new AssignRequest(1L, 7L, at(10, 0)));
+
+        verify(notifications).visitPlaced(eq(request), any(), isNull(), eq(9L));
+    }
+
+    @Test
+    void reassigningReportsTheVisitItReplaces() {
+        ServiceRequest request = request(RequestStatus.SCHEDULED);
+        technician(Set.of("HVAC_BASIC"));
+        Appointment old = visit(at(10, 0));
+        ReflectionTestUtils.setField(old, "id", 100L);
+        when(appointments.findByRequestIdAndStatusNot(1L, AppointmentStatus.CANCELLED)).thenReturn(Optional.of(old));
+        when(appointments.findByTechnicianIdAndStatusNotAndStartAtBetweenOrderByStartAt(
+                eq(7L), eq(AppointmentStatus.CANCELLED), any(), any())).thenReturn(List.of(old));
+
+        service().assign(DISPATCHER, new AssignRequest(1L, 7L, at(11, 0)));
+
+        verify(notifications).visitPlaced(eq(request), any(), eq(old), eq(9L));
+    }
+
+    @Test
+    void aRejectedAssignmentSendsNoNotification() {
+        request(RequestStatus.NEW);
+        technician(Set.of("ELECTRICAL"));
+
+        assertThatThrownBy(() -> service().assign(DISPATCHER, new AssignRequest(1L, 7L, at(10, 0))))
+                .isInstanceOf(AssignmentRejectedException.class);
+
+        verify(notifications, never()).visitPlaced(any(), any(), any(), any());
+    }
+
+    @Test
+    void unassignReportsTheCancelledVisit() {
+        ServiceRequest request = request(RequestStatus.SCHEDULED);
+        Appointment visit = visit(at(10, 0));
+        ReflectionTestUtils.setField(visit, "id", 100L);
+        when(appointments.findByRequestIdAndStatusNot(1L, AppointmentStatus.CANCELLED)).thenReturn(Optional.of(visit));
+
+        service().unassign(DISPATCHER, 1L);
+
+        verify(notifications).visitCancelled(request, visit, Cause.UNASSIGNED, 9L);
     }
 }

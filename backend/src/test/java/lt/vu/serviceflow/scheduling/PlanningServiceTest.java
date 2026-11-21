@@ -2,6 +2,8 @@ package lt.vu.serviceflow.scheduling;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -18,6 +20,8 @@ import java.util.List;
 import java.util.Set;
 import lt.vu.serviceflow.catalog.ServiceType;
 import lt.vu.serviceflow.catalog.Skill;
+import lt.vu.serviceflow.notifications.NotificationService;
+import lt.vu.serviceflow.notifications.NotificationTexts.Cause;
 import lt.vu.serviceflow.requests.Actor;
 import lt.vu.serviceflow.requests.RequestStatus;
 import lt.vu.serviceflow.requests.RequestStatusHistory;
@@ -65,6 +69,7 @@ class PlanningServiceTest {
     @Mock SettingsService settings;
     @Mock UserRepository users;
     @Mock WorkOrderService workOrders;
+    @Mock NotificationService notifications;
 
     private PlanningService service() {
         when(settings.planning()).thenReturn(new PlanningSettings(new TravelModel(40, 1.3), ZONE));
@@ -79,7 +84,7 @@ class PlanningServiceTest {
         when(appointments.findByStatusNotAndStartAtBetweenOrderByStartAt(any(), any(), any())).thenReturn(List.of());
         when(requests.findAllById(any())).thenReturn(List.of());
         return new PlanningService(requests, history, appointments, runs, technicians, availability, settings,
-                users, workOrders, Clock.fixed(NOW, ZoneOffset.UTC));
+                users, workOrders, notifications, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static Instant at(int hour, int minute) {
@@ -133,6 +138,7 @@ class PlanningServiceTest {
         verify(runs, never()).save(any());
         verify(history, never()).save(any());
         verify(workOrders, never()).open(any());
+        verify(notifications, never()).visitPlaced(any(), any(), any(), any());
         assertThat(request.getStatus()).isEqualTo(RequestStatus.NEW);
     }
 
@@ -342,5 +348,68 @@ class PlanningServiceTest {
         assertThat(plan.placements().get(0).requestId()).isEqualTo(2L);
         assertThat(one.getStatus()).isEqualTo(RequestStatus.NEW);
         assertThat(two.getStatus()).isEqualTo(RequestStatus.SCHEDULED);
+    }
+
+    // ---- notifications
+
+    @Test
+    void everyNewVisitIsReportedToTheNotificationService() {
+        technician(Set.of("HVAC_BASIC"));
+        ServiceRequest request = openRequest(1L, RequestStatus.NEW);
+        openRequests(request);
+
+        service().run(DISPATCHER, null);
+
+        // no earlier visit (null), and the dispatcher who ran the plan is the actor
+        verify(notifications).visitPlaced(eq(request), any(Appointment.class), isNull(), eq(9L));
+    }
+
+    @Test
+    void aMovedVisitIsReportedTogetherWithTheVisitItReplaces() {
+        PlanningService service = service();
+        technician(Set.of("HVAC_BASIC"));
+        openRequests();
+        Appointment automatic = visit(11L, 1L, 10, 12, false);
+        when(appointments.findByStatusNotAndStartAtBetweenOrderByStartAt(any(), any(), any()))
+                .thenReturn(List.of(automatic));
+        ServiceRequest request = scheduledRequest(1L);
+        when(requests.findAllById(any())).thenReturn(List.of(request));
+
+        service.run(DISPATCHER, new PlanCommand(null, null, true, null));
+
+        verify(notifications).visitPlaced(eq(request), any(Appointment.class), eq(automatic), eq(9L));
+    }
+
+    @Test
+    void aVisitThatLosesItsPlaceAndFindsNoneIsReportedAsCancelled() {
+        PlanningService service = service();
+        technician(Set.of("ELECTRICAL"));   // nobody can do the job any more
+        openRequests();
+        Appointment automatic = visit(11L, 1L, 10, 12, false);
+        when(appointments.findByStatusNotAndStartAtBetweenOrderByStartAt(any(), any(), any()))
+                .thenReturn(List.of(automatic));
+        ServiceRequest request = scheduledRequest(1L);
+        when(requests.findAllById(any())).thenReturn(List.of(request));
+
+        service.run(DISPATCHER, new PlanCommand(null, null, true, null));
+
+        verify(notifications).visitCancelled(request, automatic, Cause.NO_SLOT, 9L);
+        verify(notifications, never()).visitPlaced(any(), any(), any(), any());
+    }
+
+    @Test
+    void visitsReleasedByTheCallerAreRememberedAsTheEarlierVisit() {
+        technician(Set.of("HVAC_BASIC"));
+        ServiceRequest request = openRequest(1L, RequestStatus.UNSCHEDULED);   // the caller already released its visit
+        openRequests(request);
+        Appointment released = visit(11L, 1L, 13, 14, false);
+        released.cancel();
+
+        PlanDto plan = service().run(DISPATCHER, null, List.of(released));
+
+        assertThat(plan.placements()).hasSize(1);
+        assertThat(plan.placements().get(0).previousStartAt()).isEqualTo(at(13, 0));
+        verify(notifications).visitPlaced(eq(request), any(Appointment.class), eq(released), eq(9L));
+        verify(appointments, never()).flush();   // the caller already did that; this run cancels nothing itself
     }
 }

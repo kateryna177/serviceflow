@@ -2,6 +2,7 @@ package lt.vu.serviceflow.scheduling;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -61,7 +62,7 @@ class ReplanningServiceTest {
     private ReplanningService service(List<Appointment> nearby) {
         when(appointments.findByTechnicianIdAndStatusNotAndStartAtBetweenOrderByStartAt(any(), any(), any(), any()))
                 .thenReturn(nearby);
-        when(planning.run(any(), any())).thenReturn(new PlanDto(55L, true, NOW, "PRIORITY_SLA", 14, List.of(),
+        when(planning.run(any(), any(), any())).thenReturn(new PlanDto(55L, true, NOW, "PRIORITY_SLA", 14, List.of(),
                 List.of(), new Metrics(0, 0, 0, 0, 0, 0, 0, 0, 0)));
         return new ReplanningService(appointments, requests, history, workOrders, planning,
                 Clock.fixed(NOW, ZoneOffset.UTC));
@@ -100,7 +101,8 @@ class ReplanningServiceTest {
         assertThat(change.getValue().getComment()).contains("absent");
 
         ArgumentCaptor<PlanCommand> command = ArgumentCaptor.forClass(PlanCommand.class);
-        verify(planning).run(any(), command.capture());
+        // the planner also learns where the request was before (the released visit)
+        verify(planning).run(any(), command.capture(), eq(List.of(automatic)));
         assertThat(command.getValue().requestIds()).isEqualTo(Set.of(1L));
         assertThat(command.getValue().replanUnlockedOrDefault()).isFalse();
         assertThat(report.releasedRequestIds()).containsExactly(1L);
@@ -120,7 +122,7 @@ class ReplanningServiceTest {
         assertThat(report.needsAttention()).hasSize(1);
         assertThat(report.needsAttention().get(0).requestId()).isEqualTo(2L);
         assertThat(report.plan()).isNull();
-        verify(planning, never()).run(any(), any());
+        verify(planning, never()).run(any(), any(), any());
         verify(workOrders, never()).closeFor(any());
     }
 
@@ -138,7 +140,7 @@ class ReplanningServiceTest {
         assertThat(after.getStatus()).isEqualTo(AppointmentStatus.CONFIRMED);
         assertThat(touching.getStatus()).isEqualTo(AppointmentStatus.CONFIRMED);
         assertThat(started.getStatus()).isEqualTo(AppointmentStatus.IN_PROGRESS);
-        verify(planning, never()).run(any(), any());
+        verify(planning, never()).run(any(), any(), any());
     }
 
     @Test

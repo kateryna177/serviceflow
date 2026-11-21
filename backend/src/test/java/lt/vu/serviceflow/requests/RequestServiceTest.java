@@ -20,6 +20,8 @@ import lt.vu.serviceflow.common.BadRequestException;
 import lt.vu.serviceflow.common.ConflictException;
 import lt.vu.serviceflow.common.NotFoundException;
 import lt.vu.serviceflow.customers.CustomerService;
+import lt.vu.serviceflow.notifications.NotificationTexts.Cause;
+import lt.vu.serviceflow.notifications.NotificationService;
 import lt.vu.serviceflow.scheduling.Appointment;
 import lt.vu.serviceflow.scheduling.AppointmentRepository;
 import lt.vu.serviceflow.scheduling.AppointmentStatus;
@@ -47,10 +49,11 @@ class RequestServiceTest {
     @Mock UserRepository users;
     @Mock AppointmentRepository appointments;
     @Mock WorkOrderService workOrders;
+    @Mock NotificationService notifications;
 
     private RequestService service() {
         return new RequestService(requests, history, serviceTypes, customers, users, appointments, workOrders,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                notifications, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static ServiceType serviceType(boolean active) {
@@ -204,5 +207,31 @@ class RequestServiceTest {
         assertThat(request.getStatus()).isEqualTo(RequestStatus.CANCELLED);
         assertThat(visit.getStatus()).isEqualTo(AppointmentStatus.CANCELLED);
         verify(workOrders).closeFor(100L);           // its work order is cancelled as well
+    }
+
+    @Test
+    void cancellingAScheduledRequestTellsTheNotificationServiceWhichVisitWasCancelled() {
+        ServiceRequest request = existingRequest(1, 5);
+        request.moveTo(RequestStatus.SCHEDULED, NOW);
+        Appointment visit = new Appointment(1L, 3L, NOW.plusSeconds(3600), NOW.plusSeconds(7200), 0,
+                AppointmentStatus.CONFIRMED, true, "assigned");
+        ReflectionTestUtils.setField(visit, "id", 100L);
+        when(requests.findById(1L)).thenReturn(Optional.of(request));
+        when(appointments.findByRequestIdAndStatusNot(1L, AppointmentStatus.CANCELLED)).thenReturn(Optional.of(visit));
+
+        service().cancel(DISPATCHER, 1L, "Customer called");
+
+        // the dispatcher is the actor, so the customer and the technician are the recipients
+        verify(notifications).visitCancelled(request, visit, Cause.REQUEST_CANCELLED, 9L);
+    }
+
+    @Test
+    void cancellingARequestWithoutAVisitSendsNoNotification() {
+        ServiceRequest request = existingRequest(1, 5);
+        when(requests.findById(1L)).thenReturn(Optional.of(request));
+
+        service().cancel(CUSTOMER, 1L, null);
+
+        verify(notifications, never()).visitCancelled(any(), any(), any(), any());
     }
 }

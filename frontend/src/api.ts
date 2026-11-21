@@ -371,6 +371,45 @@ export interface AbsenceResult {
   replan: ReplanReport
 }
 
+export type NotificationType = 'VISIT_SCHEDULED' | 'VISIT_RESCHEDULED' | 'VISIT_CANCELLED'
+
+/** A message for the signed-in user; readAt is null while it is unread. */
+export interface AppNotification {
+  id: number
+  type: NotificationType
+  requestId: number | null
+  subject: string
+  body: string
+  createdAt: string
+  readAt: string | null
+}
+
+/** Dispatcher KPIs. Percentages and averages are null when there is nothing to divide by. */
+export interface Kpi {
+  from: string
+  to: string
+  requests: { created: number; byStatus: Record<RequestStatus, number> }
+  sla: { completed: number; completedInSla: number; share: number | null; plannedLate: number; overdue: number }
+  workload: {
+    visits: number
+    workMinutes: number
+    drivingMinutes: number
+    availableMinutes: number
+    utilizationPercent: number | null
+    averageWaitHours: number | null
+  }
+  technicians: {
+    id: number
+    name: string
+    active: boolean
+    visits: number
+    workMinutes: number
+    drivingMinutes: number
+    availableMinutes: number
+    utilizationPercent: number | null
+  }[]
+}
+
 export function errorMessage(err: unknown): string {
   return err instanceof ApiError ? err.message : 'Something went wrong'
 }
@@ -477,6 +516,18 @@ export const api = {
     request<Plan>('/api/planning/preview', { method: 'POST', body: options }),
   runPlan: (options: PlanOptions) =>
     request<Plan>('/api/planning/run', { method: 'POST', body: options }),
+
+  // dispatcher: key performance indicators for a period (dates are YYYY-MM-DD, both optional)
+  getKpi: (from?: string, to?: string) => {
+    const query = [from ? `from=${from}` : '', to ? `to=${to}` : ''].filter(Boolean).join('&')
+    return request<Kpi>('/api/kpi' + (query ? '?' + query : ''))
+  },
+
+  // every signed-in user: own notifications
+  listNotifications: () => request<AppNotification[]>('/api/notifications'),
+  unreadNotifications: () => request<{ count: number }>('/api/notifications/unread-count'),
+  markNotificationRead: (id: number) => request<AppNotification>(`/api/notifications/${id}/read`, { method: 'POST' }),
+  markAllNotificationsRead: () => request<{ count: number }>('/api/notifications/read-all', { method: 'POST' }),
 
   // technician: my day, starting and completing work orders
   myWork: (date: string) => request<MyVisit[]>(`/api/my-work?date=${date}`),

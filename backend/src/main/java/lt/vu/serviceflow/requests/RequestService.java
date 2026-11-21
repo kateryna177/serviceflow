@@ -13,6 +13,8 @@ import lt.vu.serviceflow.catalog.ServiceTypeRepository;
 import lt.vu.serviceflow.common.BadRequestException;
 import lt.vu.serviceflow.common.NotFoundException;
 import lt.vu.serviceflow.customers.CustomerService;
+import lt.vu.serviceflow.notifications.NotificationService;
+import lt.vu.serviceflow.notifications.NotificationTexts.Cause;
 import lt.vu.serviceflow.scheduling.Appointment;
 import lt.vu.serviceflow.scheduling.AppointmentRepository;
 import lt.vu.serviceflow.scheduling.AppointmentStatus;
@@ -34,12 +36,13 @@ public class RequestService {
     private final UserRepository users;
     private final AppointmentRepository appointments;
     private final WorkOrderService workOrders;
+    private final NotificationService notifications;
     private final Clock clock;
 
     public RequestService(ServiceRequestRepository requests, RequestStatusHistoryRepository history,
                           ServiceTypeRepository serviceTypes, CustomerService customers,
                           UserRepository users, AppointmentRepository appointments, WorkOrderService workOrders,
-                          Clock clock) {
+                          NotificationService notifications, Clock clock) {
         this.requests = requests;
         this.history = history;
         this.serviceTypes = serviceTypes;
@@ -47,6 +50,7 @@ public class RequestService {
         this.users = users;
         this.appointments = appointments;
         this.workOrders = workOrders;
+        this.notifications = notifications;
         this.clock = clock;
     }
 
@@ -112,6 +116,7 @@ public class RequestService {
         appointments.findByRequestIdAndStatusNot(id, AppointmentStatus.CANCELLED).ifPresent(visit -> {
             visit.cancel();
             workOrders.closeFor(visit.getId());
+            notifications.visitCancelled(request, visit, Cause.REQUEST_CANCELLED, actor.userId());
         });
         history.save(new RequestStatusHistory(id, from, RequestStatus.CANCELLED, actor.userId(), now,
                 cleanReason == null ? "Cancelled" : cleanReason));

@@ -241,4 +241,106 @@ class PlanningServiceTest {
         assertThat(plan.metrics().requests()).isEqualTo(0);
         assertThat(plan.runId()).isEqualTo(55L);
     }
+
+    private static ServiceRequest scheduledRequest(long id) {
+        ServiceRequest r = openRequest(id, RequestStatus.NEW);
+        r.moveTo(RequestStatus.SCHEDULED, NOW);
+        return r;
+    }
+
+    private static Appointment visit(long id, long requestId, int fromHour, int toHour, boolean locked) {
+        Appointment a = new Appointment(requestId, 7L, at(fromHour, 0), at(toHour, 0), 0, AppointmentStatus.CONFIRMED,
+                locked, locked ? "manual" : "automatic");
+        ReflectionTestUtils.setField(a, "id", id);
+        return a;
+    }
+
+    @Test
+    void replanningReleasesTheAutomaticVisitAndKeepsTheManualOne() {
+        PlanningService service = service();
+        technician(Set.of("HVAC_BASIC"));
+        openRequests();   // nothing new is waiting
+        Appointment automatic = visit(11L, 1L, 10, 12, false);
+        Appointment manual = visit(12L, 2L, 8, 10, true);
+        when(appointments.findByStatusNotAndStartAtBetweenOrderByStartAt(any(), any(), any()))
+                .thenReturn(List.of(manual, automatic));
+        ServiceRequest first = scheduledRequest(1L);
+        ServiceRequest second = scheduledRequest(2L);
+        when(requests.findAllById(any())).thenReturn(List.of(first, second));
+
+        PlanDto plan = service.run(DISPATCHER, new PlanCommand(null, null, true, null));
+
+        assertThat(automatic.getStatus()).isEqualTo(AppointmentStatus.CANCELLED);
+        assertThat(manual.getStatus()).isEqualTo(AppointmentStatus.CONFIRMED);
+        verify(workOrders).closeFor(11L);
+        verify(workOrders, never()).closeFor(12L);
+        verify(appointments).flush();
+        assertThat(plan.placements()).hasSize(1);
+        assertThat(plan.placements().get(0).requestId()).isEqualTo(1L);
+        assertThat(plan.placements().get(0).startAt()).isEqualTo(at(10, 0));   // the manual visit holds 08:00-10:00
+        assertThat(plan.placements().get(0).previousStartAt()).isEqualTo(at(10, 0));
+        assertThat(plan.placements().get(0).previousTechnicianName()).isEqualTo("Tom Technician");
+        assertThat(first.getStatus()).isEqualTo(RequestStatus.SCHEDULED);
+        ArgumentCaptor<RequestStatusHistory> change = ArgumentCaptor.forClass(RequestStatusHistory.class);
+        verify(history).save(change.capture());
+        assertThat(change.getValue().getFromStatus()).isEqualTo(RequestStatus.SCHEDULED);
+        assertThat(change.getValue().getToStatus()).isEqualTo(RequestStatus.SCHEDULED);
+        assertThat(change.getValue().getComment()).startsWith("Planned again (run #55)");
+    }
+
+    @Test
+    void withoutTheReplanOptionExistingAutomaticVisitsStayWhereTheyAre() {
+        PlanningService service = service();
+        technician(Set.of("HVAC_BASIC"));
+        openRequests();
+        Appointment automatic = visit(11L, 1L, 8, 10, false);
+        when(appointments.findByStatusNotAndStartAtBetweenOrderByStartAt(any(), any(), any()))
+                .thenReturn(List.of(automatic));
+        when(requests.findAllById(any())).thenReturn(List.of(scheduledRequest(1L)));
+
+        PlanDto plan = service.run(DISPATCHER, null);
+
+        assertThat(plan.placements()).isEmpty();
+        assertThat(automatic.getStatus()).isEqualTo(AppointmentStatus.CONFIRMED);
+        verify(appointments, never()).flush();
+        verify(workOrders, never()).closeFor(any());
+    }
+
+    @Test
+    void aReleasedRequestThatCannotBePlacedAgainBecomesUnscheduled() {
+        PlanningService service = service();
+        technician(Set.of("ELECTRICAL"));   // nobody can do the job any more
+        openRequests();
+        Appointment automatic = visit(11L, 1L, 10, 12, false);
+        when(appointments.findByStatusNotAndStartAtBetweenOrderByStartAt(any(), any(), any()))
+                .thenReturn(List.of(automatic));
+        ServiceRequest request = scheduledRequest(1L);
+        when(requests.findAllById(any())).thenReturn(List.of(request));
+
+        PlanDto plan = service.run(DISPATCHER, new PlanCommand(null, null, true, null));
+
+        assertThat(plan.placements()).isEmpty();
+        assertThat(plan.unplaced()).hasSize(1);
+        assertThat(request.getStatus()).isEqualTo(RequestStatus.UNSCHEDULED);
+        assertThat(automatic.getStatus()).isEqualTo(AppointmentStatus.CANCELLED);
+        ArgumentCaptor<RequestStatusHistory> change = ArgumentCaptor.forClass(RequestStatusHistory.class);
+        verify(history).save(change.capture());
+        assertThat(change.getValue().getFromStatus()).isEqualTo(RequestStatus.SCHEDULED);
+        assertThat(change.getValue().getToStatus()).isEqualTo(RequestStatus.UNSCHEDULED);
+    }
+
+    @Test
+    void onlyTheSelectedRequestsArePlanned() {
+        technician(Set.of("HVAC_BASIC"));
+        ServiceRequest one = openRequest(1L, RequestStatus.NEW);
+        ServiceRequest two = openRequest(2L, RequestStatus.NEW);
+        openRequests(one, two);
+
+        PlanDto plan = service().run(DISPATCHER, new PlanCommand(null, null, false, Set.of(2L)));
+
+        assertThat(plan.placements()).hasSize(1);
+        assertThat(plan.placements().get(0).requestId()).isEqualTo(2L);
+        assertThat(one.getStatus()).isEqualTo(RequestStatus.NEW);
+        assertThat(two.getStatus()).isEqualTo(RequestStatus.SCHEDULED);
+    }
 }

@@ -25,6 +25,16 @@ chapter 5 compare plans), and a plan must never break a rule that manual assignm
 `PlanningService` loads the data, runs the core, and either only returns the plan (preview) or saves
 visits, work orders and request statuses in one transaction (run). Visits that already exist, manual ones
 included, are never moved. The run is recorded in `schedule_run`; its visits are CONFIRMED and not locked.
+Start times that depend on driving (right after the previous visit) are rounded to 5 minutes.
+
+Re-planning (step 3.2) uses the same planner. With `replanUnlocked` the visits that an earlier automatic run
+created (CONFIRMED, not locked, not started) are cancelled and planned again together with the open requests;
+manual visits are locked and never move. When an absence is added, `ReplanningService` releases the
+automatic visits that fall into it and plans exactly those requests again; manual visits that fall into the
+absence are only reported ("needs attention"), because the dispatcher decided them. A cancelled visit is
+flushed to the database before the new one is written, so the constraints never see two active visits of
+one request.
+
 A baseline strategy (first come, first served, earliest slot, no driving cost) is available for the
 experiments.
 

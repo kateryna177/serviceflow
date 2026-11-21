@@ -307,6 +307,9 @@ export interface PlanPlacement {
   inPreferredWindow: boolean
   warnings: string[]
   explanation: string
+  /** Set when the visit was released and planned again: where it was before. */
+  previousStartAt: string | null
+  previousTechnicianName: string | null
 }
 
 export interface PlanUnplaced {
@@ -345,6 +348,27 @@ export interface Plan {
 export interface PlanOptions {
   horizonDays: number
   strategy: PlanStrategy
+  /** Also release the visits that earlier automatic runs created and plan them again (manual ones stay). */
+  replanUnlocked?: boolean
+}
+
+/** A manual visit that an absence runs into; the system does not move it. */
+export interface AffectedVisit {
+  requestId: number
+  startAt: string
+  endAt: string
+}
+
+/** What re-planning did after an absence was added. */
+export interface ReplanReport {
+  releasedRequestIds: number[]
+  needsAttention: AffectedVisit[]
+  plan: Plan | null
+}
+
+export interface AbsenceResult {
+  technician: Technician
+  replan: ReplanReport
 }
 
 export function errorMessage(err: unknown): string {
@@ -415,7 +439,7 @@ export const api = {
   setTechnicianWorkingHours: (id: number, days: WorkingDay[]) =>
     request<Technician>(`/api/technicians/${id}/working-hours`, { method: 'PUT', body: { days } }),
   addTechnicianAbsence: (id: number, startsAt: string, endsAt: string, reason: string) =>
-    request<Technician>(`/api/technicians/${id}/absences`, { method: 'POST', body: { startsAt, endsAt, reason } }),
+    request<AbsenceResult>(`/api/technicians/${id}/absences`, { method: 'POST', body: { startsAt, endsAt, reason } }),
   deleteTechnicianAbsence: (id: number, absenceId: number) =>
     request<Technician>(`/api/technicians/${id}/absences/${absenceId}`, { method: 'DELETE' }),
 

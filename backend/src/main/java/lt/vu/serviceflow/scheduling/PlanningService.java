@@ -46,7 +46,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Automatic planning (requirement FR-07). The service gathers the open requests, the technicians and the visits that
  * are already fixed, lets the pure {@link ConstructiveScheduler} build a plan, and either only shows it (preview) or
  * saves it (run): visits, work orders and request statuses change in one transaction, so a plan is applied entirely
- * or not at all. Visits that exist are never moved; the planner works around them.
+ * or not at all. Visits that exist are never moved unless the caller asks to plan the automatic ones again
+ * (replanUnlocked); manual (locked) visits are never moved.
  */
 @Service
 public class PlanningService {
@@ -97,25 +98,43 @@ public class PlanningService {
         Instant now = clock.instant();
 
         ScheduleRun run = runs.save(new ScheduleRun(now.atZone(c.zone()).toLocalDate(), "HEURISTIC", actor.userId(), now));
-        for (Placement p : c.plan.placements()) {
-            ServiceRequest request = c.requestsById.get(p.requestId());
-            String explanation = "Automatic plan #" + run.getId() + " (" + c.strategyName + "). " + p.explanation();
+
+        // Visits that are planned again are cancelled first and the change is sent to the database at once: the
+        // new visit of the same request (maybe at the same time) must not meet the old one in the constraints.
+        for (Appointment old : c.released()) {
+            old.cancel();
+            workOrders.closeFor(old.getId());
+        }
+        if (!c.released().isEmpty()) {
+            appointments.flush();
+        }
+
+        for (Placement p : c.plan().placements()) {
+            ServiceRequest request = c.requestsById().get(p.requestId());
+            String explanation = "Automatic plan #" + run.getId() + " (" + c.strategyName() + "). " + p.explanation();
             Appointment visit = new Appointment(request.getId(), p.technicianId(), p.start(), p.end(),
                     (int) p.travelMinutesBefore(), AppointmentStatus.CONFIRMED, false, explanation, run.getId());
             Appointment saved = appointments.saveAndFlush(visit);   // the database re-checks that nothing overlaps
             workOrders.open(saved);
 
             RequestStatus from = request.getStatus();
-            request.moveTo(RequestStatus.SCHEDULED, now);
-            history.save(new RequestStatusHistory(request.getId(), from, RequestStatus.SCHEDULED, actor.userId(), now,
-                    "Planned automatically (run #" + run.getId() + ") for " + p.technicianName() + ", "
-                            + LOCAL_TIME.format(p.start().atZone(c.zone()))));
+            String when = LOCAL_TIME.format(p.start().atZone(c.zone()));
+            if (from == RequestStatus.SCHEDULED) {   // planned again: the status stays, the history tells what changed
+                history.save(new RequestStatusHistory(request.getId(), from, from, actor.userId(), now,
+                        "Planned again (run #" + run.getId() + ") for " + p.technicianName() + ", " + when));
+            } else {
+                request.moveTo(RequestStatus.SCHEDULED, now);
+                history.save(new RequestStatusHistory(request.getId(), from, RequestStatus.SCHEDULED, actor.userId(),
+                        now, "Planned automatically (run #" + run.getId() + ") for " + p.technicianName() + ", "
+                                + when));
+            }
         }
-        for (Unplaced u : c.plan.unplaced()) {
-            ServiceRequest request = c.requestsById.get(u.requestId());
-            if (request.getStatus() == RequestStatus.NEW) {
+        for (Unplaced u : c.plan().unplaced()) {
+            ServiceRequest request = c.requestsById().get(u.requestId());
+            RequestStatus from = request.getStatus();
+            if (from == RequestStatus.NEW || from == RequestStatus.SCHEDULED) {   // SCHEDULED: its old visit was released
                 request.moveTo(RequestStatus.UNSCHEDULED, now);
-                history.save(new RequestStatusHistory(request.getId(), RequestStatus.NEW, RequestStatus.UNSCHEDULED,
+                history.save(new RequestStatusHistory(request.getId(), from, RequestStatus.UNSCHEDULED,
                         actor.userId(), now, "Could not be planned (run #" + run.getId() + "): " + u.message()));
             }
         }
@@ -127,19 +146,44 @@ public class PlanningService {
     // ------------------------------------------------------------------ data gathering
 
     private record Computation(Plan plan, Map<Long, ServiceRequest> requestsById, ZoneId zone,
-                               String strategyName, int horizonDays, Instant now) {
+                               String strategyName, int horizonDays, Instant now,
+                               List<Appointment> released, Map<Long, String> technicianNames) {
     }
 
     private Computation compute(PlanCommand command) {
-        PlanCommand options = command == null ? new PlanCommand(null, null) : command;
+        PlanCommand options = command == null ? PlanCommand.defaults() : command;
         PlanningSettings planning = settings.planning();
         Instant now = clock.instant();
         int horizon = options.horizonOrDefault();
 
-        List<ServiceRequest> open = requests.findByStatusInOrderByPriorityWeightDescSlaDeadlineAsc(PLANNABLE);
+        // Visits around the planning period: fixed ones stay; with replanUnlocked the planner's own are released.
+        List<Appointment> existing = appointments.findByStatusNotAndStartAtBetweenOrderByStartAt(
+                AppointmentStatus.CANCELLED, now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(horizon + 2L)));
+        Map<Long, ServiceRequest> visitRequests = requests
+                .findAllById(existing.stream().map(Appointment::getRequestId).toList()).stream()
+                .collect(Collectors.toMap(ServiceRequest::getId, r -> r));
+        List<Appointment> released = new ArrayList<>();
+        if (options.replanUnlockedOrDefault()) {
+            for (Appointment a : existing) {
+                if (a.getStatus() == AppointmentStatus.CONFIRMED && !a.isLocked() && a.getStartAt().isAfter(now)
+                        && options.selects(a.getRequestId())) {
+                    released.add(a);
+                }
+            }
+        }
+        Map<Long, Appointment> releasedByRequest = new HashMap<>();
+        released.forEach(a -> releasedByRequest.put(a.getRequestId(), a));
+
+        List<ServiceRequest> candidates = new ArrayList<>(
+                requests.findByStatusInOrderByPriorityWeightDescSlaDeadlineAsc(PLANNABLE));
+        released.forEach(a -> candidates.add(visitRequests.get(a.getRequestId())));
+
         Map<Long, ServiceRequest> requestsById = new HashMap<>();
         List<PlanRequest> planRequests = new ArrayList<>();
-        for (ServiceRequest r : open) {
+        for (ServiceRequest r : candidates) {
+            if (!options.selects(r.getId()) || requestsById.containsKey(r.getId())) {
+                continue;
+            }
             requestsById.put(r.getId(), r);
             Set<String> skills = r.getServiceType().getSkills().stream().map(Skill::getCode).collect(Collectors.toSet());
             planRequests.add(new PlanRequest(r.getId(), r.getCreatedAt(), r.getPriorityWeight(), r.getSlaDeadline(),
@@ -147,7 +191,16 @@ public class PlanningService {
                     skills, Duration.ofMinutes(r.getServiceType().getDefaultDurationMin())));
         }
 
-        Map<Long, List<Visit>> fixed = fixedVisits(now, horizon);
+        Map<Long, List<Visit>> fixed = new HashMap<>();
+        for (Appointment a : existing) {
+            if (releasedByRequest.get(a.getRequestId()) == a) {
+                continue;   // it will be planned again
+            }
+            ServiceRequest r = visitRequests.get(a.getRequestId());
+            fixed.computeIfAbsent(a.getTechnicianId(), k -> new ArrayList<>())
+                    .add(new Visit(a.getStartAt(), a.getEndAt(), new GeoPoint(r.getLatitude(), r.getLongitude())));
+        }
+
         List<Technician> all = technicians.findAll();
         Map<Long, String> names = users.findAllById(all.stream().map(Technician::getUserId).toList()).stream()
                 .collect(Collectors.toMap(AppUser::getId, AppUser::getFullName));
@@ -168,42 +221,30 @@ public class PlanningService {
         Config config = new Config(now, planning.zone(), planning.travel(), horizon, STEP_MINUTES,
                 options.strategyOrDefault());
         Plan plan = ConstructiveScheduler.plan(planRequests, staff, config);
-        return new Computation(plan, requestsById, planning.zone(), config.strategy().name(),
-                horizon, now);
-    }
-
-    /** Active visits of all technicians around the planning period, as the planner has to work around them. */
-    private Map<Long, List<Visit>> fixedVisits(Instant now, int horizonDays) {
-        List<Appointment> existing = appointments.findByStatusNotAndStartAtBetweenOrderByStartAt(
-                AppointmentStatus.CANCELLED, now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(horizonDays + 2L)));
-        Map<Long, ServiceRequest> locations = requests
-                .findAllById(existing.stream().map(Appointment::getRequestId).toList()).stream()
-                .collect(Collectors.toMap(ServiceRequest::getId, r -> r));
-        Map<Long, List<Visit>> byTechnician = new HashMap<>();
-        for (Appointment a : existing) {
-            ServiceRequest r = locations.get(a.getRequestId());
-            byTechnician.computeIfAbsent(a.getTechnicianId(), k -> new ArrayList<>())
-                    .add(new Visit(a.getStartAt(), a.getEndAt(), new GeoPoint(r.getLatitude(), r.getLongitude())));
-        }
-        return byTechnician;
+        return new Computation(plan, requestsById, planning.zone(), config.strategy().name(), horizon, now,
+                List.copyOf(released), names);
     }
 
     // ------------------------------------------------------------------ result
 
     private PlanDto toDto(Long runId, boolean applied, Computation c) {
-        List<PlanDto.PlacementDto> placements = c.plan.placements().stream().map(p -> {
-            ServiceRequest r = c.requestsById.get(p.requestId());
+        Map<Long, Appointment> previous = new HashMap<>();
+        c.released().forEach(a -> previous.put(a.getRequestId(), a));
+        List<PlanDto.PlacementDto> placements = c.plan().placements().stream().map(p -> {
+            ServiceRequest r = c.requestsById().get(p.requestId());
+            Appointment old = previous.get(p.requestId());
             return new PlanDto.PlacementDto(r.getId(), r.getServiceType().getName(), r.getCity(),
                     r.getPriorityWeight(), r.getSlaDeadline(), p.technicianId(), p.technicianName(), p.start(),
                     p.end(), p.travelMinutesBefore(), p.addedTravelMinutes(), p.slaMet(), p.inPreferredWindow(),
-                    p.warnings(), p.explanation());
+                    p.warnings(), p.explanation(), old == null ? null : old.getStartAt(),
+                    old == null ? null : c.technicianNames().getOrDefault(old.getTechnicianId(), "user " + old.getTechnicianId()));
         }).toList();
-        List<PlanDto.UnplacedDto> unplaced = c.plan.unplaced().stream().map(u -> {
-            ServiceRequest r = c.requestsById.get(u.requestId());
+        List<PlanDto.UnplacedDto> unplaced = c.plan().unplaced().stream().map(u -> {
+            ServiceRequest r = c.requestsById().get(u.requestId());
             return new PlanDto.UnplacedDto(r.getId(), r.getServiceType().getName(), r.getCity(),
                     r.getPriorityWeight(), u.reason().name(), u.message());
         }).toList();
-        return new PlanDto(runId, applied, c.now, c.strategyName, c.horizonDays, placements, unplaced,
-                c.plan.metrics());
+        return new PlanDto(runId, applied, c.now(), c.strategyName(), c.horizonDays(), placements, unplaced,
+                c.plan().metrics());
     }
 }

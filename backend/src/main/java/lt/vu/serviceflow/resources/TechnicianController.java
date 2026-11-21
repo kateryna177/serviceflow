@@ -63,11 +63,7 @@ public class TechnicianController {
         return technicians.setWorkingHours(id, request);
     }
 
-    @PostMapping("/{id}/absences")
-    @ResponseStatus(HttpStatus.CREATED)
-    public TechnicianDto addAbsence(@PathVariable Long id, @Valid @RequestBody AbsenceRequest request) {
-        return technicians.addAbsence(id, request);
-    }
+    // Adding an absence lives in scheduling.AbsenceController: it also re-plans the visits the absence breaks.
 
     @DeleteMapping("/{id}/absences/{absenceId}")
     public TechnicianDto deleteAbsence(@PathVariable Long id, @PathVariable Long absenceId) {

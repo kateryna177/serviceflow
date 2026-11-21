@@ -239,19 +239,30 @@ public final class ConstructiveScheduler {
         for (Instant s = open; !s.isAfter(latest); s = s.plus(cfg.stepMinutes(), ChronoUnit.MINUTES)) {
             starts.add(s);
         }
-        starts.add(open.plus(cfg.travel().minutes(t.home(), r.location()), ChronoUnit.MINUTES));
-        Instant nowRounded = cfg.now().truncatedTo(ChronoUnit.MINUTES);
-        starts.add(nowRounded.isBefore(cfg.now()) ? nowRounded.plus(1, ChronoUnit.MINUTES) : nowRounded);
+        starts.add(roundUp(open.plus(cfg.travel().minutes(t.home(), r.location()), ChronoUnit.MINUTES)));
+        starts.add(roundUp(cfg.now()));
         for (Visit v : visits) {
             if (!v.start().atZone(zone).toLocalDate().equals(date)) {
                 continue;
             }
-            starts.add(v.end().plus(cfg.travel().minutes(v.location(), r.location()), ChronoUnit.MINUTES));
-            starts.add(v.start().minus(r.duration())
-                    .minus(cfg.travel().minutes(r.location(), v.location()), ChronoUnit.MINUTES));
+            starts.add(roundUp(v.end().plus(cfg.travel().minutes(v.location(), r.location()), ChronoUnit.MINUTES)));
+            starts.add(roundDown(v.start().minus(r.duration())
+                    .minus(cfg.travel().minutes(r.location(), v.location()), ChronoUnit.MINUTES)));
         }
         starts.removeIf(s -> s.isBefore(open) || s.isAfter(latest) || s.isBefore(cfg.now()));
         return starts;
+    }
+
+    /** Visits start on round times (multiples of 5 minutes): easier to read and to tell the customer. */
+    private static final long ROUND_SECONDS = 5 * 60L;
+
+    private static Instant roundUp(Instant t) {
+        long seconds = t.getEpochSecond() + (t.getNano() > 0 ? 1 : 0);
+        return Instant.ofEpochSecond(Math.floorDiv(seconds + ROUND_SECONDS - 1, ROUND_SECONDS) * ROUND_SECONDS);
+    }
+
+    private static Instant roundDown(Instant t) {
+        return Instant.ofEpochSecond(Math.floorDiv(t.getEpochSecond(), ROUND_SECONDS) * ROUND_SECONDS);
     }
 
     /** Driving the new visit adds to the day: to it, from it to the next job, minus the drive it replaces. */

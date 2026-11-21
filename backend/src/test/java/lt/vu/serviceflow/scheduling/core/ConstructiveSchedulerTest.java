@@ -161,7 +161,7 @@ class ConstructiveSchedulerTest {
     }
 
     @Test
-    void aSecondVisitIsPlacedRightAfterTheDriveFromTheFirst() {
+    void aSecondVisitIsPlacedAsSoonAsThereIsTimeToDriveFromTheFirst() {
         PlanRequest atCenter = request(1, 9, at(MONDAY.plusDays(1), 12, 0), CENTER);
         PlanRequest atFar = request(2, 3, at(MONDAY.plusDays(1), 12, 0), FAR);
 
@@ -170,7 +170,10 @@ class ConstructiveSchedulerTest {
         Placement first = placement(plan, 1);
         Placement second = placement(plan, 2);
         long drive = TRAVEL.minutes(CENTER, FAR);
-        assertThat(second.start()).isEqualTo(first.end().plus(Duration.ofMinutes(drive)));
+        Instant earliest = first.end().plus(Duration.ofMinutes(drive));
+        assertThat(second.start()).isAfterOrEqualTo(earliest);
+        assertThat(second.start()).isBeforeOrEqualTo(earliest.plus(Duration.ofMinutes(4)));   // rounded up to 5 minutes
+        assertThat(second.start().getEpochSecond() % 300).isEqualTo(0);
         assertThat(second.travelMinutesBefore()).isEqualTo(drive);
     }
 

@@ -15,6 +15,7 @@ const STRATEGY_LABEL: Record<PlanStrategy, string> = {
 export function PlanningPage() {
   const [horizonDays, setHorizonDays] = useState('14')
   const [strategy, setStrategy] = useState<PlanStrategy>('PRIORITY_SLA')
+  const [replanUnlocked, setReplanUnlocked] = useState(false)
   const [plan, setPlan] = useState<Plan | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -26,7 +27,7 @@ export function PlanningPage() {
     setBusy(true)
     setError(null)
     try {
-      const options = { horizonDays: days, strategy }
+      const options = { horizonDays: days, strategy, replanUnlocked }
       setPlan(apply ? await api.runPlan(options) : await api.previewPlan(options))
     } catch (err) {
       setError(errorMessage(err))
@@ -62,6 +63,10 @@ export function PlanningPage() {
           </label>
           <button type="submit" disabled={busy || !validDays}>{busy ? 'Working…' : 'Preview plan'}</button>
         </form>
+        <label className="check">
+          <input type="checkbox" checked={replanUnlocked} onChange={(e) => setReplanUnlocked(e.target.checked)} />
+          Also plan again the visits that earlier automatic runs created (visits fixed by hand and started jobs stay)
+        </label>
         {!validDays && <p className="error" role="alert">Enter a whole number of days from 1 to 60.</p>}
         {error && <p className="error" role="alert">{error}</p>}
       </section>
@@ -107,7 +112,12 @@ export function PlanningPage() {
                         <td>{p.serviceType}<div className="hint">{p.city}</div></td>
                         <td>{p.priorityWeight}</td>
                         <td>{p.technicianName}</td>
-                        <td>{formatDateTime(p.startAt)}–{formatTime(p.endAt)}</td>
+                        <td>
+                          {formatDateTime(p.startAt)}–{formatTime(p.endAt)}
+                          {p.previousStartAt && (
+                            <div className="hint">was {formatDateTime(p.previousStartAt)}, {p.previousTechnicianName}</div>
+                          )}
+                        </td>
                         <td>{p.travelMinutesBefore} min</td>
                         <td>
                           {p.slaMet ? 'Met' : <span className="error">Missed</span>}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api, errorMessage, type Skill, type Technician } from '../api'
+import { api, errorMessage, type ReplanReport, type Skill, type Technician } from '../api'
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const LEVELS = [
@@ -34,6 +34,7 @@ export function TechnicianDetailPage() {
   const [absence, setAbsence] = useState({ startsAt: '', endsAt: '', reason: '' })
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [replan, setReplan] = useState<ReplanReport | null>(null)
 
   // Copies server data into the editable form state.
   const apply = useCallback((t: Technician) => {
@@ -99,18 +100,26 @@ export function TechnicianDetailPage() {
       'Working hours saved',
     )
 
-  const addAbsence = (e: FormEvent) => {
+  // Adding an absence also re-plans the visits it breaks; the answer says what changed.
+  const addAbsence = async (e: FormEvent) => {
     e.preventDefault()
-    void run(async () => {
-      const t = await api.addTechnicianAbsence(
+    setError(null)
+    setNotice(null)
+    setReplan(null)
+    try {
+      const result = await api.addTechnicianAbsence(
         technicianId,
         new Date(absence.startsAt).toISOString(),
         new Date(absence.endsAt).toISOString(),
         absence.reason,
       )
+      apply(result.technician)
+      setReplan(result.replan)
       setAbsence({ startsAt: '', endsAt: '', reason: '' })
-      return t
-    }, 'Absence added')
+      setNotice('Absence added')
+    } catch (err) {
+      setError(errorMessage(err))
+    }
   }
 
   if (!tech) return <p className="muted center">{error ?? 'Loading…'}</p>
@@ -124,6 +133,49 @@ export function TechnicianDetailPage() {
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <p className="notice" role="status">{notice}</p>}
       </section>
+
+      {replan && (replan.releasedRequestIds.length > 0 || replan.needsAttention.length > 0) && (
+        <section className="card stack">
+          <h2>What the absence changed</h2>
+          {replan.releasedRequestIds.length > 0 && replan.plan && (
+            <>
+              <p>
+                {replan.releasedRequestIds.length} automatic {replan.releasedRequestIds.length === 1 ? 'visit was' : 'visits were'} released
+                and planned again (plan #{replan.plan.runId}).
+              </p>
+              <ul className="plain">
+                {replan.plan.placements.map((p) => (
+                  <li key={p.requestId}>
+                    <Link to={`/requests/${p.requestId}`}>Request #{p.requestId}</Link>: now {p.technicianName},{' '}
+                    {formatInstant(p.startAt)}
+                  </li>
+                ))}
+                {replan.plan.unplaced.map((u) => (
+                  <li key={u.requestId}>
+                    <Link to={`/requests/${u.requestId}`}>Request #{u.requestId}</Link>:{' '}
+                    <span className="error">no slot found</span> — {u.message}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {replan.needsAttention.length > 0 && (
+            <>
+              <p className="error" role="alert">
+                {replan.needsAttention.length} visit{replan.needsAttention.length === 1 ? '' : 's'} fixed by hand fall
+                into the absence. The system does not move them; please reassign:
+              </p>
+              <ul className="plain">
+                {replan.needsAttention.map((v) => (
+                  <li key={v.requestId}>
+                    <Link to={`/requests/${v.requestId}`}>Request #{v.requestId}</Link>, {formatInstant(v.startAt)}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
 
       <section className="card narrow">
         <h2>Home point and status</h2>

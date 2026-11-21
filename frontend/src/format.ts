@@ -20,3 +20,17 @@ export const URGENCY_LABEL: Record<Urgency, string> = {
 
 /** Requests in these statuses can still be cancelled (matches the life cycle on the server). */
 export const CANCELLABLE: RequestStatus[] = ['NEW', 'UNSCHEDULED', 'SCHEDULED']
+
+/** Requests in these statuses can be given to a technician (or moved to another one). */
+export const ASSIGNABLE: RequestStatus[] = ['NEW', 'UNSCHEDULED', 'SCHEDULED']
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** An ISO instant as the value of a datetime-local input (browser time zone). */
+export const toLocalInput = (iso: string) => {
+  const d = new Date(iso)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+export const formatTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })

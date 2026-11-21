@@ -9,6 +9,7 @@ import { MyRequestsPage } from './pages/MyRequestsPage'
 import { NewRequestPage } from './pages/NewRequestPage'
 import { RequestDetailPage } from './pages/RequestDetailPage'
 import { RequestsQueuePage } from './pages/RequestsQueuePage'
+import { SchedulePage } from './pages/SchedulePage'
 import { RegisterPage } from './pages/RegisterPage'
 import { TechnicianDetailPage } from './pages/TechnicianDetailPage'
 import { TechniciansPage } from './pages/TechniciansPage'
@@ -28,6 +29,7 @@ export default function App() {
         <Route path="/requests/new" element={<RequireAuth roles={['CUSTOMER']}><NewRequestPage /></RequireAuth>} />
         <Route path="/requests" element={<RequireAuth roles={['ADMIN', 'DISPATCHER']}><RequestsQueuePage /></RequireAuth>} />
         <Route path="/requests/:id" element={<RequireAuth><RequestDetailPage /></RequireAuth>} />
+        <Route path="/schedule" element={<RequireAuth roles={['ADMIN', 'DISPATCHER']}><SchedulePage /></RequireAuth>} />
         <Route path="*" element={<p className="muted center">Page not found.</p>} />
       </Route>
     </Routes>

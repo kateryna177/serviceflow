@@ -2,6 +2,8 @@ package lt.vu.serviceflow.common;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import lt.vu.serviceflow.scheduling.AssignmentRejectedException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -41,6 +43,23 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     ProblemDetail conflict(ConflictException ex) {
         ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        pd.setTitle("Conflict");
+        return pd;
+    }
+
+    @ExceptionHandler(AssignmentRejectedException.class)
+    ProblemDetail assignmentRejected(AssignmentRejectedException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage());
+        pd.setTitle("Assignment not possible");
+        pd.setProperty("violations", ex.getViolations());
+        return pd;
+    }
+
+    /** Last line of defence: database constraints (for example no overlapping visits) caught what the code missed. */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ProblemDetail dataIntegrity(DataIntegrityViolationException ex) {
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "The change conflicts with existing data, for example another visit of the same technician");
         pd.setTitle("Conflict");
         return pd;
     }

@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, errorMessage, type ServiceRequest } from '../api'
 import { useAuth } from '../auth'
-import { CANCELLABLE, formatDateTime, URGENCY_LABEL } from '../format'
+import { AssignPanel } from '../AssignPanel'
+import { ASSIGNABLE, CANCELLABLE, formatDateTime, URGENCY_LABEL } from '../format'
 import { StatusBadge } from '../StatusBadge'
 
 /** One request with its status history. Customers see only their own; staff see any. */
@@ -36,6 +37,7 @@ export function RequestDetailPage() {
   if (!request) return <p className="muted center">{error ?? 'Loading…'}</p>
 
   const backTo = user?.role === 'CUSTOMER' ? '/my-requests' : '/requests'
+  const isStaff = user?.role === 'ADMIN' || user?.role === 'DISPATCHER'
 
   return (
     <>
@@ -54,11 +56,23 @@ export function RequestDetailPage() {
           <dt>Answer due by</dt><dd>{formatDateTime(request.slaDeadline)}</dd>
           {request.preferredFrom && (<><dt>Preferred from</dt><dd>{formatDateTime(request.preferredFrom)}</dd></>)}
           {request.preferredTo && (<><dt>Preferred until</dt><dd>{formatDateTime(request.preferredTo)}</dd></>)}
+          {request.appointment && (
+            <>
+              <dt>Visit</dt>
+              <dd>
+                {formatDateTime(request.appointment.startAt)} – {formatDateTime(request.appointment.endAt)}
+                {request.appointment.locked ? ' (fixed by the dispatcher)' : ''}
+              </dd>
+              <dt>Technician</dt><dd>{request.appointment.technicianName ?? '—'}</dd>
+            </>
+          )}
           {request.description && (<><dt>Description</dt><dd>{request.description}</dd></>)}
           {request.cancelReason && (<><dt>Cancellation reason</dt><dd>{request.cancelReason}</dd></>)}
         </dl>
         {error && <p className="error" role="alert">{error}</p>}
       </section>
+
+      {isStaff && ASSIGNABLE.includes(request.status) && <AssignPanel request={request} onChanged={setRequest} />}
 
       <section className="card narrow">
         <h2>History</h2>

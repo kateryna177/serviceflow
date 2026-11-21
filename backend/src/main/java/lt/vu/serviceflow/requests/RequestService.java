@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lt.vu.serviceflow.catalog.ServiceType;
@@ -12,6 +13,10 @@ import lt.vu.serviceflow.catalog.ServiceTypeRepository;
 import lt.vu.serviceflow.common.BadRequestException;
 import lt.vu.serviceflow.common.NotFoundException;
 import lt.vu.serviceflow.customers.CustomerService;
+import lt.vu.serviceflow.scheduling.Appointment;
+import lt.vu.serviceflow.scheduling.AppointmentRepository;
+import lt.vu.serviceflow.scheduling.AppointmentStatus;
+import lt.vu.serviceflow.scheduling.AppointmentSummaryDto;
 import lt.vu.serviceflow.users.AppUser;
 import lt.vu.serviceflow.users.UserRepository;
 import org.springframework.stereotype.Service;
@@ -25,16 +30,18 @@ public class RequestService {
     private final ServiceTypeRepository serviceTypes;
     private final CustomerService customers;
     private final UserRepository users;
+    private final AppointmentRepository appointments;
     private final Clock clock;
 
     public RequestService(ServiceRequestRepository requests, RequestStatusHistoryRepository history,
                           ServiceTypeRepository serviceTypes, CustomerService customers,
-                          UserRepository users, Clock clock) {
+                          UserRepository users, AppointmentRepository appointments, Clock clock) {
         this.requests = requests;
         this.history = history;
         this.serviceTypes = serviceTypes;
         this.customers = customers;
         this.users = users;
+        this.appointments = appointments;
         this.clock = clock;
     }
 
@@ -96,6 +103,8 @@ public class RequestService {
         Instant now = clock.instant();
         String cleanReason = blankToNull(reason);
         request.cancel(cleanReason, now); // throws if the life cycle does not allow cancelling
+        // A cancelled request must not keep blocking the technician's time.
+        appointments.findByRequestIdAndStatusNot(id, AppointmentStatus.CANCELLED).ifPresent(Appointment::cancel);
         history.save(new RequestStatusHistory(id, from, RequestStatus.CANCELLED, actor.userId(), now,
                 cleanReason == null ? "Cancelled" : cleanReason));
         return detail(request);
@@ -111,12 +120,21 @@ public class RequestService {
     private ServiceRequestDto detail(ServiceRequest r) {
         List<StatusChangeDto> changes = history.findByRequestIdOrderByChangedAtAscIdAsc(r.getId()).stream()
                 .map(StatusChangeDto::from).toList();
-        return toDto(r, changes, namesOf(List.of(r)));
+        AppointmentSummaryDto visit = null;
+        Optional<Appointment> active = appointments.findByRequestIdAndStatusNot(r.getId(), AppointmentStatus.CANCELLED);
+        if (active.isPresent()) {
+            Appointment appointment = active.get();
+            String technicianName = users.findById(appointment.getTechnicianId())
+                    .map(AppUser::getFullName)
+                    .orElse(null);
+            visit = AppointmentSummaryDto.from(appointment, technicianName);
+        }
+        return toDto(r, changes, namesOf(List.of(r)), visit);
     }
 
     private List<ServiceRequestDto> toDtos(List<ServiceRequest> found) {
         Map<Long, String> names = namesOf(found);
-        return found.stream().map(r -> toDto(r, List.of(), names)).toList();
+        return found.stream().map(r -> toDto(r, List.of(), names, null)).toList();
     }
 
     private Map<Long, String> namesOf(Collection<ServiceRequest> found) {
@@ -124,13 +142,14 @@ public class RequestService {
         return users.findAllById(ids).stream().collect(Collectors.toMap(AppUser::getId, AppUser::getFullName));
     }
 
-    private static ServiceRequestDto toDto(ServiceRequest r, List<StatusChangeDto> changes, Map<Long, String> names) {
+    private static ServiceRequestDto toDto(ServiceRequest r, List<StatusChangeDto> changes, Map<Long, String> names,
+                                           AppointmentSummaryDto appointment) {
         ServiceType st = r.getServiceType();
         return new ServiceRequestDto(r.getId(), r.getCustomerId(), names.get(r.getCustomerId()),
                 st.getId(), st.getCode(), st.getName(), r.getEquipmentId(), r.getDescription(),
                 r.getAddressLine(), r.getCity(), r.getLatitude(), r.getLongitude(),
                 r.getPreferredFrom(), r.getPreferredTo(), r.getUrgency(), r.getPriorityWeight(),
-                r.getSlaDeadline(), r.getStatus(), r.getCancelReason(), r.getCreatedAt(), changes);
+                r.getSlaDeadline(), r.getStatus(), r.getCancelReason(), r.getCreatedAt(), changes, appointment);
     }
 
     private static void checkCoordinates(double latitude, double longitude) {

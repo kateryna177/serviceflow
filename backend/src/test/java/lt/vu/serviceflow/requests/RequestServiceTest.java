@@ -20,6 +20,9 @@ import lt.vu.serviceflow.common.BadRequestException;
 import lt.vu.serviceflow.common.ConflictException;
 import lt.vu.serviceflow.common.NotFoundException;
 import lt.vu.serviceflow.customers.CustomerService;
+import lt.vu.serviceflow.scheduling.Appointment;
+import lt.vu.serviceflow.scheduling.AppointmentRepository;
+import lt.vu.serviceflow.scheduling.AppointmentStatus;
 import lt.vu.serviceflow.users.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -41,9 +44,10 @@ class RequestServiceTest {
     @Mock ServiceTypeRepository serviceTypes;
     @Mock CustomerService customers;
     @Mock UserRepository users;
+    @Mock AppointmentRepository appointments;
 
     private RequestService service() {
-        return new RequestService(requests, history, serviceTypes, customers, users, Clock.fixed(NOW, ZoneOffset.UTC));
+        return new RequestService(requests, history, serviceTypes, customers, users, appointments, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static ServiceType serviceType(boolean active) {
@@ -180,5 +184,20 @@ class RequestServiceTest {
 
         assertThatThrownBy(() -> service().cancel(CUSTOMER, 1L, null)).isInstanceOf(ConflictException.class);
         verify(history, never()).save(any());
+    }
+
+    @Test
+    void cancellingAScheduledRequestAlsoReleasesTheTechniciansTime() {
+        ServiceRequest request = existingRequest(1, 5);
+        request.moveTo(RequestStatus.SCHEDULED, NOW);
+        Appointment visit = new Appointment(1L, 3L, NOW.plusSeconds(3600), NOW.plusSeconds(7200), 0,
+                AppointmentStatus.CONFIRMED, true, "assigned");
+        when(requests.findById(1L)).thenReturn(Optional.of(request));
+        when(appointments.findByRequestIdAndStatusNot(1L, AppointmentStatus.CANCELLED)).thenReturn(Optional.of(visit));
+
+        service().cancel(CUSTOMER, 1L, null);
+
+        assertThat(request.getStatus()).isEqualTo(RequestStatus.CANCELLED);
+        assertThat(visit.getStatus()).isEqualTo(AppointmentStatus.CANCELLED);
     }
 }

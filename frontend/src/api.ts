@@ -40,11 +40,13 @@ export const tokenStore = {
 export class ApiError extends Error {
   status: number
   fieldErrors: Record<string, string>
+  violations: Violation[]
 
-  constructor(status: number, message: string, fieldErrors: Record<string, string> = {}) {
+  constructor(status: number, message: string, fieldErrors: Record<string, string> = {}, violations: Violation[] = []) {
     super(message)
     this.status = status
     this.fieldErrors = fieldErrors
+    this.violations = violations
   }
 }
 
@@ -120,6 +122,60 @@ export interface StatusChange {
   comment: string | null
 }
 
+export interface Violation {
+  type: string
+  message: string
+}
+
+export interface AppointmentSummary {
+  id: number
+  technicianId: number
+  technicianName: string | null
+  startAt: string
+  endAt: string
+  travelMinutesBefore: number
+  status: 'PROPOSED' | 'CONFIRMED' | 'IN_PROGRESS' | 'DONE' | 'CANCELLED'
+  locked: boolean
+  explanation: string | null
+}
+
+export interface AssignmentCheck {
+  feasible: boolean
+  violations: Violation[]
+  warnings: string[]
+  endAt: string
+  travelMinutesBefore: number
+}
+
+export interface Suggestion {
+  startAt: string
+  endAt: string
+  travelMinutesBefore: number
+  warnings: string[]
+}
+
+export interface ScheduleAppointment {
+  id: number
+  requestId: number
+  serviceTypeName: string
+  customerName: string | null
+  addressLine: string
+  city: string
+  technicianId: number
+  technicianName: string | null
+  startAt: string
+  endAt: string
+  travelMinutesBefore: number
+  status: string
+  locked: boolean
+}
+
+export interface AssignPayload {
+  requestId: number
+  technicianId: number
+  startAt: string
+}
+
 export interface ServiceRequest {
   id: number
   customerId: number
@@ -142,6 +198,7 @@ export interface ServiceRequest {
   cancelReason: string | null
   createdAt: string
   history: StatusChange[]
+  appointment: AppointmentSummary | null
 }
 
 export interface CreateRequestPayload {
@@ -204,7 +261,7 @@ async function request<T>(path: string, init: { method?: string; body?: unknown 
   if (!response.ok) {
     // Errors from the backend follow RFC 9457 (problem details): { title, detail, errors? }
     const message = data?.detail ?? data?.title ?? `Request failed (${response.status})`
-    throw new ApiError(response.status, message, data?.errors ?? {})
+    throw new ApiError(response.status, message, data?.errors ?? {}, data?.violations ?? [])
   }
   return data as T
 }
@@ -263,4 +320,16 @@ export const api = {
   getRequest: (id: number) => request<ServiceRequest>(`/api/requests/${id}`),
   cancelRequest: (id: number, reason: string) =>
     request<ServiceRequest>(`/api/requests/${id}/cancel`, { method: 'POST', body: { reason } }),
+
+  // dispatcher: assigning requests to technicians and the schedule board
+  checkAssignment: (payload: AssignPayload) =>
+    request<AssignmentCheck>('/api/assignments/check', { method: 'POST', body: payload }),
+  assign: (payload: AssignPayload) =>
+    request<ServiceRequest>('/api/assignments', { method: 'POST', body: payload }),
+  unassign: (requestId: number) =>
+    request<ServiceRequest>(`/api/assignments/${requestId}`, { method: 'DELETE' }),
+  suggestSlots: (requestId: number, technicianId: number) =>
+    request<Suggestion[]>(`/api/assignments/suggestions?requestId=${requestId}&technicianId=${technicianId}`),
+  listAppointments: (date: string) =>
+    request<ScheduleAppointment[]>(`/api/appointments?date=${date}`),
 }

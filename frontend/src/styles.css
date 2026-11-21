@@ -128,3 +128,12 @@ dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1.
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; }
 ol.timeline { padding-left: 1.2rem; display: grid; gap: 0.6rem; margin: 0; }
+
+.result { padding: 0.75rem 1rem; border-radius: 6px; border: 1px solid var(--line); }
+.result ul { margin: 0.4rem 0 0; padding-left: 1.2rem; }
+.result.ok { border-color: #2e7d32; }
+.result.bad { border-color: var(--danger); }
+.result .warnings { color: #9a5b00; }
+ul.slots { margin: 0.6rem 0 0; }
+
+.current-visit { margin: 0 0 1rem; padding: 0.6rem 0.9rem; border-radius: 6px; border: 1px solid var(--accent); }

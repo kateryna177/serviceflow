@@ -67,6 +67,14 @@ public class Appointment {
         this.explanation = explanation;
     }
 
+    /** A visit created by an automatic planning run: it remembers the run and may be moved by a later run. */
+    public Appointment(Long requestId, Long technicianId, Instant startAt, Instant endAt,
+                       int travelMinutesBefore, AppointmentStatus status, boolean locked, String explanation,
+                       Long scheduleRunId) {
+        this(requestId, technicianId, startAt, endAt, travelMinutesBefore, status, locked, explanation);
+        this.scheduleRunId = scheduleRunId;
+    }
+
     /** Only a visit that has not started can be cancelled. */
     public void cancel() {
         if (status != AppointmentStatus.PROPOSED && status != AppointmentStatus.CONFIRMED) {
@@ -94,6 +102,7 @@ public class Appointment {
     public Long getId() { return id; }
     public Long getRequestId() { return requestId; }
     public Long getTechnicianId() { return technicianId; }
+    public Long getScheduleRunId() { return scheduleRunId; }
     public Instant getStartAt() { return startAt; }
     public Instant getEndAt() { return endAt; }
     public int getTravelMinutesBefore() { return travelMinutesBefore; }

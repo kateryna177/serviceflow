@@ -289,6 +289,64 @@ export interface EquipmentPayload {
 }
 
 /** Turns anything thrown by the API layer into a message that can be shown to the user. */
+export type PlanStrategy = 'PRIORITY_SLA' | 'FIRST_COME_FIRST_SERVED'
+
+export interface PlanPlacement {
+  requestId: number
+  serviceType: string
+  city: string
+  priorityWeight: number
+  slaDeadline: string
+  technicianId: number
+  technicianName: string
+  startAt: string
+  endAt: string
+  travelMinutesBefore: number
+  addedTravelMinutes: number
+  slaMet: boolean
+  inPreferredWindow: boolean
+  warnings: string[]
+  explanation: string
+}
+
+export interface PlanUnplaced {
+  requestId: number
+  serviceType: string
+  city: string
+  priorityWeight: number
+  reason: 'NO_QUALIFIED_TECHNICIAN' | 'NO_FREE_SLOT'
+  message: string
+}
+
+export interface PlanMetrics {
+  requests: number
+  placed: number
+  unplaced: number
+  slaMet: number
+  slaMissed: number
+  addedTravelMinutes: number
+  weightedTardinessMinutes: number
+  totalWaitMinutes: number
+  outsideWindow: number
+}
+
+/** A plan of the automatic planner; runId is null for a preview (nothing is saved). */
+export interface Plan {
+  runId: number | null
+  applied: boolean
+  generatedAt: string
+  strategy: PlanStrategy
+  horizonDays: number
+  placements: PlanPlacement[]
+  unplaced: PlanUnplaced[]
+  metrics: PlanMetrics
+}
+
+export interface PlanOptions {
+  horizonDays: number
+  strategy: PlanStrategy
+}
+
 export function errorMessage(err: unknown): string {
   return err instanceof ApiError ? err.message : 'Something went wrong'
 }
@@ -389,6 +447,12 @@ export const api = {
     request<Suggestion[]>(`/api/assignments/suggestions?requestId=${requestId}&technicianId=${technicianId}`),
   listAppointments: (date: string) =>
     request<ScheduleAppointment[]>(`/api/appointments?date=${date}`),
+
+  // dispatcher: automatic planning (preview shows the plan, run saves it)
+  previewPlan: (options: PlanOptions) =>
+    request<Plan>('/api/planning/preview', { method: 'POST', body: options }),
+  runPlan: (options: PlanOptions) =>
+    request<Plan>('/api/planning/run', { method: 'POST', body: options }),
 
   // technician: my day, starting and completing work orders
   myWork: (date: string) => request<MyVisit[]>(`/api/my-work?date=${date}`),

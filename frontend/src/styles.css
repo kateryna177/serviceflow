@@ -151,3 +151,10 @@ ul.slots { margin: 0.6rem 0 0; }
 .low-stock { color: var(--danger); font-weight: 600; }
 a.button.big, button.big { padding: 0.8rem 1.25rem; font-size: 1.05rem; }
 @media (max-width: 520px) { .part-row { grid-template-columns: 1fr 5rem; } .part-row button { grid-column: 1 / -1; } }
+
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.75rem; margin: 0; }
+.metrics > div { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.9rem; }
+.metrics dt { color: var(--muted); font-size: 0.85rem; }
+.metrics dd { margin: 0.15rem 0 0; font-size: 1.25rem; font-weight: 700; }
+td.wrap { white-space: normal; min-width: 14rem; }
+td.wrap details p { margin: 0.4rem 0 0; font-weight: 400; max-width: 34rem; }

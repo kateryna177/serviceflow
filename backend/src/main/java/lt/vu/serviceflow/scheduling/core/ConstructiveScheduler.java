@@ -123,7 +123,16 @@ public final class ConstructiveScheduler {
     // ------------------------------------------------------------------ planning
 
     public static Plan plan(List<PlanRequest> requests, List<PlanTechnician> technicians, Config config) {
-        Weights weights = config.strategy().weights();
+        return plan(requests, technicians, config, config.strategy().weights());
+    }
+
+    /**
+     * Same as {@link #plan(List, List, Config)} but with explicit cost weights instead of the weights of the
+     * strategy; the ordering of the requests still comes from the strategy. Used by the experiments of chapter 5
+     * to see how sensitive the plan is to the weights.
+     */
+    public static Plan plan(List<PlanRequest> requests, List<PlanTechnician> technicians, Config config,
+                            Weights weights) {
         List<PlanRequest> ordered = new ArrayList<>(requests);
         ordered.sort(config.strategy().order());
 

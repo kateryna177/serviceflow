@@ -206,6 +206,20 @@ class ConstructiveSchedulerTest {
     }
 
     @Test
+    void explicitWeightsReplaceTheWeightsOfTheStrategy() {
+        PlanRequest wantsTuesday = new PlanRequest(1, at(MONDAY, 6, 0), 1, at(MONDAY.plusDays(5), 12, 0),
+                at(MONDAY.plusDays(1), 9, 0), at(MONDAY.plusDays(1), 11, 0), CENTER, HVAC, Duration.ofMinutes(60));
+        List<PlanTechnician> staff = List.of(tech(10, "Anna"));
+
+        Plan byStrategy = ConstructiveScheduler.plan(List.of(wantsTuesday), staff, config());
+        Plan noWindowPenalty = ConstructiveScheduler.plan(List.of(wantsTuesday), staff, config(),
+                new ConstructiveScheduler.Weights(1, 2, 0, 5));
+
+        assertThat(placement(byStrategy, 1).start()).isEqualTo(at(MONDAY.plusDays(1), 9, 0));
+        assertThat(placement(noWindowPenalty, 1).start()).isEqualTo(at(MONDAY, 8, 0));
+    }
+
+    @Test
     void theBaselineServesRequestsInTheOrderTheyCameIn() {
         PlanRequest old = new PlanRequest(1, at(MONDAY, 5, 0), 1, at(MONDAY.plusDays(5), 12, 0), null, null, CENTER,
                 HVAC, Duration.ofMinutes(60));

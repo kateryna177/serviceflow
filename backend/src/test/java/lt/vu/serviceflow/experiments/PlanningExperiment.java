@@ -78,7 +78,7 @@ public final class PlanningExperiment {
             new ServiceKind("BOILER_SERVICE", 90, 3, 48, Set.of("HEATING"), 0.15));
 
     /** A generated backlog: the requests, who may serve them and which of them are urgent or emergency. */
-    record Scenario(int size, long seed, Instant now, List<PlanRequest> requests, Set<Long> urgent,
+    record Scenario(int size, int fleet, long seed, Instant now, List<PlanRequest> requests, Set<Long> urgent,
                     List<PlanTechnician> technicians) {
     }
 
@@ -86,7 +86,7 @@ public final class PlanningExperiment {
     }
 
     /** One run of one method on one scenario. */
-    public record Result(Method method, int size, long seed, int placed, int unplaced, int slaMetStart,
+    public record Result(Method method, int size, int fleet, long seed, int placed, int unplaced, int slaMetStart,
                          int slaMetCompletion, int urgentTotal, int urgentMetStart, long weightedTardiness,
                          double meanWaitHours, long drivingMinutes, int withWindow, int inWindow,
                          double loadSdHours, double lastVisitDays, int hardViolations, double computeMs) {
@@ -94,30 +94,30 @@ public final class PlanningExperiment {
 
     // ------------------------------------------------------------------ data generator
 
-    static List<PlanTechnician> technicians() {
+    /** Skill profiles of the technicians; a fleet of any size repeats them in this order. */
+    private static final List<Set<String>> PROFILES = List.of(
+            Set.of("HVAC_BASIC", "HVAC_ADVANCED", "REFRIGERANT", "ELECTRICAL"),
+            Set.of("HVAC_BASIC", "HVAC_ADVANCED", "ELECTRICAL"),
+            Set.of("HVAC_BASIC", "REFRIGERANT"),
+            Set.of("HVAC_BASIC", "REFRIGERANT", "VENTILATION"),
+            Set.of("VENTILATION", "HEATING"),
+            Set.of("HEATING", "HVAC_BASIC"));
+
+    /** A fleet of the given size: Monday-Friday 08:00-17:00, homes spread over Siauliai (the same in every run). */
+    static List<PlanTechnician> technicians(int count) {
         Map<DayOfWeek, WorkSchedule.Hours> week = new EnumMap<>(DayOfWeek.class);
         for (DayOfWeek d : List.of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY,
                 DayOfWeek.FRIDAY)) {
             week.put(d, new WorkSchedule.Hours(LocalTime.of(8, 0), LocalTime.of(17, 0)));
         }
         WorkSchedule schedule = new WorkSchedule(week);
-        // Six technicians with different skills; homes spread over Siauliai (fixed for all experiments).
-        Object[][] staff = {
-                {10L, "Technician 1 (senior)", Set.of("HVAC_BASIC", "HVAC_ADVANCED", "REFRIGERANT", "ELECTRICAL"),
-                        new GeoPoint(55.9210, 23.2870)},
-                {11L, "Technician 2", Set.of("HVAC_BASIC", "REFRIGERANT"), new GeoPoint(55.9480, 23.3550)},
-                {12L, "Technician 3", Set.of("HVAC_BASIC", "REFRIGERANT", "VENTILATION"),
-                        new GeoPoint(55.9100, 23.3400)},
-                {13L, "Technician 4", Set.of("VENTILATION", "HEATING"), new GeoPoint(55.9600, 23.3000)},
-                {14L, "Technician 5", Set.of("HEATING", "HVAC_BASIC"), new GeoPoint(55.9330, 23.2600)},
-                {15L, "Technician 6", Set.of("HVAC_BASIC", "HVAC_ADVANCED", "ELECTRICAL"),
-                        new GeoPoint(55.9400, 23.3900)}};
+        Random homes = new Random(7);
         List<PlanTechnician> list = new ArrayList<>();
-        for (Object[] s : staff) {
-            @SuppressWarnings("unchecked")
-            Set<String> skills = (Set<String>) s[2];
-            list.add(new PlanTechnician((Long) s[0], (String) s[1], true, skills, (GeoPoint) s[3], schedule,
-                    List.of(), List.of()));
+        for (int i = 0; i < count; i++) {
+            GeoPoint home = new GeoPoint(CENTRE.latitude() + (homes.nextDouble() - 0.5) * 0.08,
+                    CENTRE.longitude() + (homes.nextDouble() - 0.5) * 0.14);
+            list.add(new PlanTechnician(10 + i, "Technician " + (i + 1), true, PROFILES.get(i % PROFILES.size()),
+                    home, schedule, List.of(), List.of()));
         }
         return list;
     }
@@ -128,8 +128,8 @@ public final class PlanningExperiment {
      * morning or afternoon on one of the next five working days. 80 % of the addresses are in the city, 20 % in
      * the surrounding district.
      */
-    static Scenario generate(int size, long seed) {
-        Random random = new Random(seed * 1_000_003L + size);
+    static Scenario generate(int size, int fleet, long seed) {
+        Random random = new Random(seed * 1_000_003L + size * 31L + fleet);
         LocalDate monday = LocalDate.of(2026, 11, 23);
         Instant now = monday.atTime(8, 0).atZone(ZONE).toInstant();
         List<PlanRequest> requests = new ArrayList<>();
@@ -162,7 +162,7 @@ public final class PlanningExperiment {
                 urgent.add((long) i);
             }
         }
-        return new Scenario(size, seed, now, List.copyOf(requests), urgent, technicians());
+        return new Scenario(size, fleet, seed, now, List.copyOf(requests), urgent, technicians(fleet));
     }
 
     private static ServiceKind pickKind(Random random) {
@@ -351,7 +351,7 @@ public final class PlanningExperiment {
         double var = java.util.Arrays.stream(hours).map(h -> (h - mean) * (h - mean)).average().orElse(0);
         double lastDays = plan.isEmpty() ? 0 : Duration.between(s.now(), last).toMinutes() / (24.0 * 60);
         int placed = plan.size();
-        return new Result(method, s.size(), s.seed(), placed, s.size() - placed, slaStart, slaEnd,
+        return new Result(method, s.size(), s.fleet(), s.seed(), placed, s.size() - placed, slaStart, slaEnd,
                 s.urgent().size(), urgentMet, tardiness, placed == 0 ? 0 : waitMinutes / 60.0 / placed, driving,
                 withWindow, inWindow, Math.sqrt(var), lastDays, violations, computeMs);
     }
@@ -369,16 +369,19 @@ public final class PlanningExperiment {
 
     // ------------------------------------------------------------------ output
 
-    public static List<Result> runAll(int[] sizes, int seeds) {
+    /** The two experiment designs: a fixed fleet with growing load, and a fleet that grows with the load. */
+    static final int[][] CONFIGS = {{50, 6}, {100, 6}, {200, 6}, {50, 5}, {100, 10}, {200, 20}};
+
+    public static List<Result> runAll(int[][] configs, int seeds) {
         // warm-up, so that the first measured run is not slower because of class loading
-        Scenario warm = generate(50, 0);
+        Scenario warm = generate(50, 6, 0);
         for (Method m : Method.values()) {
             run(m, warm);
         }
         List<Result> results = new ArrayList<>();
-        for (int size : sizes) {
+        for (int[] c : configs) {
             for (long seed = 1; seed <= seeds; seed++) {
-                Scenario s = generate(size, seed);
+                Scenario s = generate(c[0], c[1], seed);
                 for (Method m : Method.values()) {
                     results.add(run(m, s));
                 }
@@ -387,14 +390,24 @@ public final class PlanningExperiment {
         return results;
     }
 
+    private static List<int[]> configsOf(List<Result> results) {
+        List<int[]> out = new ArrayList<>();
+        for (int[] c : CONFIGS) {
+            if (results.stream().anyMatch(r -> r.size() == c[0] && r.fleet() == c[1])) {
+                out.add(c);
+            }
+        }
+        return out;
+    }
+
     static void writeRuns(Path file, List<Result> results) throws IOException {
         try (PrintWriter w = new PrintWriter(Files.newBufferedWriter(file, StandardCharsets.UTF_8))) {
-            w.println("method,size,seed,placed,unplaced,sla_met_start,sla_met_completion,urgent_total,"
+            w.println("method,size,technicians,seed,placed,unplaced,sla_met_start,sla_met_completion,urgent_total,"
                     + "urgent_met_start,weighted_tardiness,mean_wait_h,driving_min,with_window,in_window,"
                     + "load_sd_h,last_visit_days,hard_violations,compute_ms");
             for (Result r : results) {
-                w.printf(Locale.ROOT, "%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.2f,%d,%d,%d,%.2f,%.2f,%d,%.1f%n",
-                        r.method(), r.size(), r.seed(), r.placed(), r.unplaced(), r.slaMetStart(),
+                w.printf(Locale.ROOT, "%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.2f,%d,%d,%d,%.2f,%.2f,%d,%.1f%n",
+                        r.method(), r.size(), r.fleet(), r.seed(), r.placed(), r.unplaced(), r.slaMetStart(),
                         r.slaMetCompletion(), r.urgentTotal(), r.urgentMetStart(), r.weightedTardiness(),
                         r.meanWaitHours(), r.drivingMinutes(), r.withWindow(), r.inWindow(), r.loadSdHours(),
                         r.lastVisitDays(), r.hardViolations(), r.computeMs());
@@ -433,13 +446,14 @@ public final class PlanningExperiment {
 
     static void writeSummary(Path file, List<Result> results) throws IOException {
         try (PrintWriter w = new PrintWriter(Files.newBufferedWriter(file, StandardCharsets.UTF_8))) {
-            w.println("size,method,indicator,mean,sd,runs");
-            for (int size : results.stream().map(Result::size).distinct().sorted().toList()) {
+            w.println("size,technicians,method,indicator,mean,sd,runs");
+            for (int[] cfg : configsOf(results)) {
                 for (Method m : Method.values()) {
-                    List<Result> rs = results.stream().filter(r -> r.size() == size && r.method() == m).toList();
+                    List<Result> rs = results.stream()
+                            .filter(r -> r.size() == cfg[0] && r.fleet() == cfg[1] && r.method() == m).toList();
                     for (var e : INDICATORS.entrySet()) {
                         Stat st = Stat.of(rs.stream().map(r -> e.getValue().of(r)).toList());
-                        w.printf(Locale.ROOT, "%d,%s,%s,%.3f,%.3f,%d%n", size, m, e.getKey(), st.mean(), st.sd(),
+                        w.printf(Locale.ROOT, "%d,%d,%s,%s,%.3f,%.3f,%d%n", cfg[0], cfg[1], m, e.getKey(), st.mean(), st.sd(),
                                 rs.size());
                     }
                 }
@@ -457,8 +471,8 @@ public final class PlanningExperiment {
         compared.put("in_window_pct", INDICATORS.get("in_window_pct"));
         Set<String> lowerIsBetter = Set.of("weighted_tardiness_h", "driving_min_per_visit");
         try (PrintWriter w = new PrintWriter(Files.newBufferedWriter(file, StandardCharsets.UTF_8))) {
-            w.println("size,versus,indicator,heuristic_better,equal,heuristic_worse,mean_difference");
-            for (int size : results.stream().map(Result::size).distinct().sorted().toList()) {
+            w.println("size,technicians,versus,indicator,heuristic_better,equal,heuristic_worse,mean_difference");
+            for (int[] cfg : configsOf(results)) {
                 for (Method other : List.of(Method.MANUAL, Method.FCFS)) {
                     for (var e : compared.entrySet()) {
                         int better = 0;
@@ -467,10 +481,10 @@ public final class PlanningExperiment {
                         double diffSum = 0;
                         int n = 0;
                         for (Result h : results) {
-                            if (h.size() != size || h.method() != Method.HEURISTIC) {
+                            if (h.size() != cfg[0] || h.fleet() != cfg[1] || h.method() != Method.HEURISTIC) {
                                 continue;
                             }
-                            Result o = results.stream().filter(r -> r.size() == size && r.seed() == h.seed()
+                            Result o = results.stream().filter(r -> r.size() == cfg[0] && r.fleet() == cfg[1] && r.seed() == h.seed()
                                     && r.method() == other).findFirst().orElseThrow();
                             double d = e.getValue().of(h) - e.getValue().of(o);
                             diffSum += d;
@@ -483,7 +497,7 @@ public final class PlanningExperiment {
                                 worse++;
                             }
                         }
-                        w.printf(Locale.ROOT, "%d,%s,%s,%d,%d,%d,%.3f%n", size, other, e.getKey(), better, equal,
+                        w.printf(Locale.ROOT, "%d,%d,%s,%s,%d,%d,%d,%.3f%n", cfg[0], cfg[1], other, e.getKey(), better, equal,
                                 worse, diffSum / n);
                     }
                 }
@@ -495,7 +509,7 @@ public final class PlanningExperiment {
      * One weight is changed at a time while the others keep the values of the heuristic; the ordering of the
      * requests stays the same. Shows what each term of the cost function does.
      */
-    static void writeSensitivity(Path file, int[] sizes, int seeds) throws IOException {
+    static void writeSensitivity(Path file, int[][] configs, int seeds) throws IOException {
         Weights base = Strategy.PRIORITY_SLA.weights();
         Map<String, Weights> variants = new java.util.LinkedHashMap<>();
         variants.put("default (travel 2, window 2880, late 5)", base);
@@ -509,12 +523,12 @@ public final class PlanningExperiment {
         String[] shown = {"sla_met_pct", "urgent_sla_met_pct", "weighted_tardiness_h", "driving_min_per_visit",
                 "in_window_pct", "mean_wait_h", "load_sd_h"};
         try (PrintWriter w = new PrintWriter(Files.newBufferedWriter(file, StandardCharsets.UTF_8))) {
-            w.println("size,variant," + String.join(",", shown));
-            for (int size : sizes) {
+            w.println("size,technicians,variant," + String.join(",", shown));
+            for (int[] cfg : configs) {
                 for (var v : variants.entrySet()) {
                     List<Result> rs = new ArrayList<>();
                     for (long seed = 1; seed <= seeds; seed++) {
-                        Scenario sc = generate(size, seed);
+                        Scenario sc = generate(cfg[0], cfg[1], seed);
                         Plan plan = ConstructiveScheduler.plan(sc.requests(), sc.technicians(),
                                 new Config(sc.now(), ZONE, TRAVEL, HORIZON_DAYS, STEP_MINUTES, Strategy.PRIORITY_SLA),
                                 v.getValue());
@@ -524,7 +538,7 @@ public final class PlanningExperiment {
                         }
                         rs.add(measure(Method.HEURISTIC, sc, as, 0));
                     }
-                    StringBuilder row = new StringBuilder().append(size).append(",\"").append(v.getKey()).append('"');
+                    StringBuilder row = new StringBuilder().append(cfg[0]).append(',').append(cfg[1]).append(",\"").append(v.getKey()).append('"');
                     for (String name : shown) {
                         double mean = Stat.of(rs.stream().map(r -> INDICATORS.get(name).of(r)).toList()).mean();
                         row.append(String.format(Locale.ROOT, ",%.3f", mean));
@@ -539,11 +553,11 @@ public final class PlanningExperiment {
         Path out = Path.of(args.length > 0 ? args[0] : "docs/experiments/results");
         int seeds = args.length > 1 ? Integer.parseInt(args[1]) : 30;
         Files.createDirectories(out);
-        List<Result> results = runAll(new int[] {50, 100, 200}, seeds);
+        List<Result> results = runAll(CONFIGS, seeds);
         writeRuns(out.resolve("runs.csv"), results);
         writeSummary(out.resolve("summary.csv"), results);
         writePaired(out.resolve("paired.csv"), results);
-        writeSensitivity(out.resolve("sensitivity.csv"), new int[] {50, 100, 200}, seeds);
+        writeSensitivity(out.resolve("sensitivity.csv"), CONFIGS, seeds);
         System.out.println("Wrote " + results.size() + " runs to " + out.toAbsolutePath());
     }
 }

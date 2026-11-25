@@ -69,7 +69,7 @@ cd frontend && npm install && npm run dev         # UI on :5173, /api is proxied
 ## Tests
 
 ```bash
-cd backend  && mvn verify      # 189 unit and service tests
+cd backend  && mvn verify      # 190 unit and service tests
 cd frontend && npm run build   # type-check + production build
 ```
 
